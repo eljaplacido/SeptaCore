@@ -129,6 +129,33 @@ Every code change must be traceable to a spec and a bead.
   compelled. Raise this to 1 the moment a second contributor exists; until
   then do not describe review as enforced.
 
+## Article IX — Defects Become Requirements
+
+A defect that reached a green gate is a **specification failure before it is
+a code failure**. The gate said the system was sound and it was not, so the
+fix alone leaves the gate exactly as wrong as it was.
+
+When a defect is found — by a test, by a user, by production, by an audit, or
+by the harness running against itself — the response is:
+
+1. A **requirement** in `specs/` stating the property that was violated,
+   with a provenance note recording how it was found. Measured evidence
+   where measurement exists.
+2. A **test** that would have caught it, confirmed to fail against the defect
+   and pass against the fix. Where the fix is already in place, the mutant is
+   the red state — apply it, watch the test fail, restore.
+3. Only then the **fix**.
+
+Patching without the first two is forbidden. It restores the behaviour and
+leaves the blind spot.
+
+This is the harness's antifragility, and it is deliberately a rule about what
+to write rather than a system that runs. PS-11, PS-14, GT-6 and PO-6 were all
+produced this way; each began as a failure and became a permanent property.
+
+Security defects are handled identically, with one addition: never propose a
+change that widens the attack surface of the governed system (Article V).
+
 ## Article VIII — Engineering Heuristics
 
 - Prefer the simplest mechanism that satisfies the spec; complexity requires
