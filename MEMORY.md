@@ -24,8 +24,10 @@
 - Spec-first ordering: specs/ + ADR first, `.beads/issues.jsonl` second,
   code third. Every change traces to a spec and a bead.
 - Planning artifacts go to `history/`, never the repository root.
-- Every EARS id in `specs/` must be referenced by a test (SPEC-0007), so do
-  not commit a specification you are not about to implement.
+- Every EARS id in `specs/` must be claimed by the **name or docstring of a
+  test** (SPEC-0007 TR-2). Module docstrings, comments and fixture data
+  claim nothing. Writing an id in a test docstring *is* a claim that the
+  test verifies it — so do not name an id you are only discussing.
 - Trunk-based: short-lived branches, micro-PRs, squash merges, Conventional
   Commit subjects (Article VII). `master` is protected — a direct push is
   rejected by GitHub, so every change goes through a green PR.
@@ -37,7 +39,10 @@
 - `GenerativeCall` is the single payload for all inference; `LLMStrategy`
   is the only seam to a model (future Headroom insertion point).
 - Pi invocation (SPEC-0003): prompts travel as files, never argv — a newline
-  in any argv value makes Pi exit silently, and Pi exits 0 on API errors, so
-  trust the JSONL event stream rather than the exit code.
-- Core memory (this file + USER.md) is injected into every generative call
-  and hard-capped: MEMORY.md 4000 chars, USER.md 2000 chars.
+  in any argv value makes Pi exit silently; Pi exits 0 on API errors, so
+  trust the JSONL event stream rather than the exit code; and Pi hangs
+  forever on an open stdin, so the runner passes `stdin=DEVNULL` (PS-14).
+- Core memory (this file + USER.md) is injected into every generative call,
+  hard-capped (MEMORY.md 4000, USER.md 2000) **and required to exist**: a
+  missing manifest fails the gate, because an absent anchor is
+  indistinguishable from an empty one at the prompt (CM-7).
