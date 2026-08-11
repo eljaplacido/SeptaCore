@@ -20,6 +20,7 @@ CHECKS: list[tuple[str, list[str]]] = [
     ("core memory caps", [sys.executable, "-m", "septacore.memory"]),
     ("repo map freshness", [sys.executable, "-m", "septacore.repomap", "--check"]),
     ("spec traceability", [sys.executable, "-m", "septacore.traceability"]),
+    ("skill integrity", [sys.executable, "-m", "septacore.skills"]),
     ("unit tests", [sys.executable, "-m", "pytest"]),
 ]
 
