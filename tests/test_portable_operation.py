@@ -209,14 +209,18 @@ class TestConsoleEntryPoint:
     """PO-7..PO-10: the operator-facing surface."""
 
     def test_po7_the_entry_point_is_declared_for_installation(self) -> None:
-        import tomllib
+        """Parsed as text, not with tomllib.
 
-        config = tomllib.loads(
-            (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(
-                encoding="utf-8"
-            )
-        )
-        assert config["project"]["scripts"]["septacore"] == "septacore.cli:main"
+        `requires-python` is >=3.10 and CI runs 3.10, where tomllib does not
+        exist -- USER.md carries that warning and this test violated it. A
+        TOML dependency for one assertion would also break ADR-0001's
+        zero-runtime-dependency stance.
+        """
+        config = (
+            Path(__file__).resolve().parent.parent / "pyproject.toml"
+        ).read_text(encoding="utf-8")
+        assert "[project.scripts]" in config
+        assert 'septacore = "septacore.cli:main"' in config
 
     def test_po7_the_cli_gate_stages_match_the_script(self) -> None:
         """Two entry points to one gate must not drift apart."""
