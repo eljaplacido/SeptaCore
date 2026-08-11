@@ -166,6 +166,16 @@ class TestSkillIntegrity:
         """The gate applied to SeptaCore itself."""
         assert violations(REPO_ROOT) == []
 
+    def test_gt6_no_skills_is_not_measured_not_green(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A zero denominator is not a pass. Only reachable from outside
+        SeptaCore, where .pi/skills is never empty."""
+        assert main(["--root", str(tmp_path)]) == 1
+        output = capsys.readouterr().out
+        assert "GREEN" not in output
+        assert "NOT MEASURED" in output
+
     def test_gt4_gt5_main_reports_and_propagates(
         self, skills_root: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -174,3 +184,37 @@ class TestSkillIntegrity:
         (skills_root / ".pi" / "skills" / "broken").mkdir()
         assert main(["--root", str(skills_root)]) == 1
         assert "broken" in capsys.readouterr().out
+
+
+class TestNoVacuousGreen:
+    """GT-6 across every stage that can measure nothing.
+
+    None of these is reachable from inside SeptaCore: specs/ and .pi/skills/
+    are never empty here, and MEMORY.md/USER.md are never blank. They were
+    found by pointing the stages at a directory that is not this repository.
+    """
+
+    def test_gt6_traceability_with_no_requirements_is_not_measured(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.traceability import main as traceability_main
+
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "tests").mkdir()
+        assert traceability_main(["--root", str(tmp_path)]) == 1
+        output = capsys.readouterr().out
+        assert "GREEN" not in output
+        assert "NOT MEASURED" in output
+
+    def test_gt6_core_memory_with_empty_manifests_is_not_measured(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        from septacore.memory import main as memory_main
+
+        (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
+        (tmp_path / "USER.md").write_text("   \n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        assert memory_main() == 1
+        output = capsys.readouterr().out
+        assert "GREEN" not in output
