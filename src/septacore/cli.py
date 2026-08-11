@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from septacore import memory, repomap, skills, traceability
+from septacore import gate, memory, repomap, skills, traceability
 from septacore.beads import BeadsLedger, _format, default_ledger_path
 from septacore.repo import UngovernedRepositoryError, require_governed, resolve_root
 
@@ -114,7 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     root_arg = ["--root", str(root)]
     try:
         if args.command == "check":
-            return _run_gate(root)
+            # SPEC-0012: declared steps when the repo has them.
+            return gate.main(["--repo", str(root)])
         if args.command == "memory":
             return memory.main(root_arg)
         if args.command == "trace":

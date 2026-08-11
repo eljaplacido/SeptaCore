@@ -1,0 +1,222 @@
+"""Executable form of SPEC-0012 (specs/0012-declared-gate.md).
+
+Each test names the EARS requirement it encodes. Beads: septa-49, septa-67,
+septa-78.
+
+These exercise the gate against trees that are deliberately NOT shaped like
+SeptaCore, because the defect this specification exists for -- a stage that
+linted zero files and reported RED -- is only reachable from outside.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from septacore.gate import (
+    EXIT_COULD_NOT_MEASURE,
+    EXIT_FAILED,
+    EXIT_PASS,
+    EXIT_REGRESSED,
+    DeclarationError,
+    GateReport,
+    Step,
+    StepResult,
+    builtin_steps,
+    census,
+    load_steps,
+    report_lines,
+    run,
+)
+
+
+def declare(root: Path, steps: list[dict]) -> None:
+    (root / ".septacore.json").write_text(
+        json.dumps({"steps": steps}, indent=2), encoding="utf-8"
+    )
+
+
+OK = [sys.executable, "-c", "pass"]
+FAIL = [sys.executable, "-c", "raise SystemExit(1)"]
+
+
+class TestDeclaration:
+    def test_dg1_a_repository_without_a_declaration_gets_the_builtins(
+        self, tmp_path: Path
+    ) -> None:
+        assert load_steps(tmp_path) == builtin_steps()
+
+    def test_dg1_a_declaration_replaces_the_builtins(self, tmp_path: Path) -> None:
+        declare(tmp_path, [{"name": "wrap", "argv": ["npm", "run", "check"]}])
+        steps = load_steps(tmp_path)
+        assert [s.name for s in steps] == ["wrap"]
+        assert steps[0].argv == ("npm", "run", "check")
+
+    def test_dg2_a_step_needs_a_name_and_an_argv(self, tmp_path: Path) -> None:
+        declare(tmp_path, [{"name": "no argv"}])
+        with pytest.raises(DeclarationError, match="argv"):
+            load_steps(tmp_path)
+
+    def test_dg3_argv_must_be_a_list_never_a_shell_string(self, tmp_path: Path) -> None:
+        """A shell string would be reinterpreted differently by PowerShell
+        and POSIX; a list is identical on both."""
+        declare(tmp_path, [{"name": "shellish", "argv": "npm run check"}])
+        with pytest.raises(DeclarationError, match="argv"):
+            load_steps(tmp_path)
+
+    def test_dg2_kind_is_validated(self, tmp_path: Path) -> None:
+        declare(tmp_path, [{"name": "x", "argv": ["a"], "kind": "mandatory"}])
+        with pytest.raises(DeclarationError, match="kind"):
+            load_steps(tmp_path)
+
+    def test_dg2_malformed_json_is_not_measured_rather_than_ignored(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / ".septacore.json").write_text("{not json", encoding="utf-8")
+        with pytest.raises(DeclarationError, match="valid JSON"):
+            load_steps(tmp_path)
+
+
+class TestApplicability:
+    def test_dg4_a_step_whose_requires_are_absent_does_not_run(
+        self, tmp_path: Path
+    ) -> None:
+        """The defect this specification exists for: ruff was run against
+        src/tests/scripts on a project that has none, linted zero files, and
+        the gate reported RED."""
+        step = Step("lint", tuple(FAIL), requires=("src",))
+        report = run(tmp_path, [step])
+        assert report.results[0].status == "not-applicable"
+        assert report.ran == []
+
+    def test_dg4_a_step_whose_requires_exist_does_run(self, tmp_path: Path) -> None:
+        (tmp_path / "src").mkdir()
+        report = run(tmp_path, [Step("lint", tuple(OK), requires=("src",))])
+        assert report.results[0].status == "passed"
+
+    def test_dg5_a_gate_where_nothing_applied_is_not_measured(
+        self, tmp_path: Path
+    ) -> None:
+        """GT-6 at the gate level: a gate that ran nothing verified nothing."""
+        report = run(tmp_path, [
+            Step("a", tuple(OK), requires=("src",)),
+            Step("b", tuple(OK), requires=("tests",)),
+        ])
+        assert report.ran == []
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg6_the_summary_names_what_was_skipped_and_why(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "src").mkdir()
+        report = run(tmp_path, [
+            Step("lint", tuple(OK), requires=("src",)),
+            Step("types", tuple(OK), requires=("tsconfig.json",)),
+        ])
+        text = "\n".join(report_lines(report))
+        assert "SKIP types" in text
+        assert "tsconfig.json" in text
+        assert "1 step(s) ran, 1 not applicable" in text
+
+
+class TestExitContract:
+    def test_dg7_all_blocking_steps_passing_is_zero(self, tmp_path: Path) -> None:
+        assert run(tmp_path, [Step("a", tuple(OK))]).exit_code() == EXIT_PASS
+
+    def test_dg7_a_failing_blocking_step_is_one(self, tmp_path: Path) -> None:
+        assert run(tmp_path, [Step("a", tuple(FAIL))]).exit_code() == EXIT_FAILED
+
+    def test_dg7_a_failing_advisory_step_is_three_not_one(
+        self, tmp_path: Path
+    ) -> None:
+        """Two exit values cannot distinguish 'this code is wrong' from
+        'an advisory grew'."""
+        report = run(tmp_path, [Step("a", tuple(FAIL), kind="advisory")])
+        assert report.exit_code() == EXIT_REGRESSED
+
+    def test_dg8_a_missing_toolchain_is_could_not_measure_not_a_failure(
+        self, tmp_path: Path
+    ) -> None:
+        """A missing linter is not a defect in the code under test."""
+        report = run(tmp_path, [Step("lint", ("septacore-no-such-binary", "check"))])
+        assert report.results[0].status == "could-not-measure"
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg8_could_not_measure_outranks_a_pass(self, tmp_path: Path) -> None:
+        report = run(tmp_path, [
+            Step("ok", tuple(OK)),
+            Step("absent", ("septacore-no-such-binary",)),
+        ])
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+
+class TestCensus:
+    def test_dg9_the_census_counts_source_languages_present(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "a.py").write_text("", encoding="utf-8")
+        (tmp_path / "b.tsx").write_text("", encoding="utf-8")
+        (tmp_path / "c.tf").write_text("", encoding="utf-8")
+        counts = census(tmp_path)
+        assert counts["Python"] == 1
+        assert counts["TypeScript"] == 1
+        assert counts["Terraform"] == 1
+
+    def test_dg9_vendored_and_build_directories_are_excluded(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "node_modules" / "pkg").mkdir(parents=True)
+        (tmp_path / "node_modules" / "pkg" / "x.js").write_text("", encoding="utf-8")
+        (tmp_path / "real.js").write_text("", encoding="utf-8")
+        assert census(tmp_path)["JavaScript"] == 1
+
+    def test_dg9_a_language_with_no_blocking_step_is_named_in_the_output(
+        self, tmp_path: Path
+    ) -> None:
+        """The risk the declaration creates: a repository could pass by
+        declaring one trivially-true step. The census cannot prevent that -
+        it makes it impossible to do silently."""
+        (tmp_path / "a.py").write_text("", encoding="utf-8")
+        (tmp_path / "b.tf").write_text("", encoding="utf-8")
+        report = GateReport(root=tmp_path, census=census(tmp_path))
+        report.results.append(
+            StepResult(Step("py", (sys.executable, "-m", "pytest")), "passed", 0)
+        )
+        text = "\n".join(report_lines(report))
+        assert "Terraform:1 (no blocking step)" in text
+
+    def test_dg9_a_bare_extension_must_not_substring_match(
+        self, tmp_path: Path
+    ) -> None:
+        """Found by running it: `ts` is inside `scripts`, so a Python lint
+        step reported TypeScript as covered."""
+        (tmp_path / "a.ts").write_text("", encoding="utf-8")
+        report = GateReport(root=tmp_path, census=census(tmp_path))
+        report.results.append(
+            StepResult(Step("lint", ("ruff", "check", "src", "tests", "scripts")),
+                       "passed", 0)
+        )
+        text = "\n".join(report_lines(report))
+        assert "TypeScript:1 (no blocking step)" in text
+
+
+class TestBuiltinHonesty:
+    def test_dg4_every_path_a_builtin_step_names_is_in_its_requires(self) -> None:
+        """septa-78 in its final form: `requires` covering only some of the
+        paths in argv let a step run against absent ones and report RED for
+        having measured nothing."""
+        for step in builtin_steps():
+            named = {
+                part for part in step.argv[1:]
+                if not part.startswith("-") and "." not in part.split("/")[-1]
+                or part.endswith((".md", ".txt"))
+            }
+            # Only path-like arguments matter; module names contain a dot.
+            paths = {p for p in named if "septacore." not in p}
+            for path in paths - {"check", "ruff", "pytest"}:
+                assert path in step.requires, (
+                    f"{step.name}: argv names {path!r} but requires does not"
+                )
