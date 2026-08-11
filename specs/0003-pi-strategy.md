@@ -57,6 +57,11 @@ mutating a prompt that must derive solely from docstrings.
   shall be appended to the system prompt when present, so the model plans
   against real module paths. It is anchoring context of the same kind as
   core memory and belongs in the same block.
+- **PS-14 (Ubiquitous):** The subprocess runner shall detach the child's
+  standard input (`stdin=DEVNULL`). Pi blocks indefinitely on an open stdin,
+  so a generative call inherits a hang from whatever launched it. A
+  generative call is non-interactive by construction — the payload travels
+  as a file (PS-4) and there is nothing for the child to read.
 - **PS-4 (Ubiquitous):** The task payload (instruction, arguments, state,
   and output contract) shall be written to a file under `history/` and
   referenced as an `@file` argument, never passed inline as an argv message.
@@ -77,6 +82,23 @@ mutating a prompt that must derive solely from docstrings.
 - **PS-11 (Unwanted):** If the Pi executable cannot be resolved on PATH,
   then the strategy shall raise `PiInvocationError` naming the executable,
   never a bare `FileNotFoundError`.
+
+### PS-14 provenance
+
+Found the same way as PS-11: by running the harness for real, not by unit
+tests. The live default-provider run was killed after nine minutes with zero
+bytes on both stdout and stderr; the identical invocation with stdin closed
+completed in sixty-two seconds. Provider, model, key and endpoint were all
+healthy throughout — a direct HTTP call to the same endpoint answered in
+twelve seconds.
+
+The failure mode is worth naming precisely, because it is invisible in the
+place the harness is usually exercised. Run from an interactive shell, stdin
+reaches EOF and the call succeeds; run from CI, cron, a background job, or
+another agent harness, stdin stays open and the call hangs forever with no
+diagnostic. That is exactly the unattended operation SPEC-0005 exists to
+support, and the injected runner seam that makes the gate deterministic is
+precisely what hides it: the fake runner has no stdin at all.
 
 ### PS-11 provenance
 
