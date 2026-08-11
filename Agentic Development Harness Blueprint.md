@@ -1,3 +1,22 @@
+> **STATUS — read this first.** This document is the original aspiration and
+> is kept **unedited** as the historical input, so that what was claimed can
+> always be compared against what was measured. It is **not** a description of
+> the system. For that, read **`ARCHITECTURE.md`**, which carries the live
+> per-plane status and supersedes this document wherever they disagree.
+>
+> Three claims below have since been contradicted by the operator's own
+> measurements. They are annotated inline where they appear:
+>
+> - **Line 77, "89.5% F1-equivalent" Cynefin routing** — measured at 61.2%
+>   against a 44.9% baseline, with Chaotic recall 0%. See ADR-0005.
+> - **Plane 5 compression savings** — measured 0.9–1.4% compressible share
+>   (n=93) in this stack, not the cited 70–95%. See ADR-0005.
+> - **Plane 5 "the one gap with no seam" (policy)** — a policy engine already
+>   exists in Python in two of the operator's repositories. See ADR-0006.
+>
+> Nothing else here is retracted; most of it is simply not yet built, and
+> `ARCHITECTURE.md` says which is which.
+
 # **Advanced Agentic Software Engineering: The Seven-Plane Agnostic Harness Blueprint**
 
 The transition from exploratory, conversational artificial intelligence interactions to deterministic, production-grade autonomous software delivery requires a fundamental paradigm shift in system architecture. Early agentic frameworks relied heavily on monolithic prompt structures, unbounded context accumulation, and vendor-specific tool integrations that rapidly deteriorated as project complexity scaled. This resulting phenomenon, universally characterized as context rot, manifests as degraded instruction adherence, hallucinated state variables, state fragmentation, and spiraling inference costs. To circumvent these limitations, the prevailing engineering consensus has converged on a harness-agnostic, progressively scalable architecture. This paradigm separates the constitutional control plane—comprising specifications, policies, epistemic routing, and evaluation rails—from the underlying execution and transport substrates.  
@@ -74,7 +93,7 @@ The Cynefin router evaluates incoming instructions across multiple axes, calcula
 | **Chaotic (Crisis)** | Unstable systems, immediate high-impact threats, unrecoverable operational states. | Hard circuit breakers, automated deployment rollbacks, and immediate human-in-the-loop crisis escalation \[cite: 18\_1, 64\]. |
 | **Disorder (Ambiguous)** | Deeply contradictory specifications or undefined operational parameters. | Clarification routines; the agent automatically halts execution and requests explicit human disambiguation \[cite: 18\_1, 64\]. |
 
-Project-reported empirical data on the CARF Cynefin routing mechanism demonstrates exceptional reliability, achieving an 89.5% F1-equivalent router performance across hundreds of labeled epistemic queries \[cite: 18\_1\]. By enforcing this classification, tasks involving deep uncertainty are routed to models capable of hypothesis generation, whereas standard operational maintenance bypasses expensive inference entirely. Furthermore, the routing decisions, along with their associated confidence metrics and evidence provenance, are logged continuously into an epistemic state ledger to monitor for routing drift and to ensure the statistical reliability of the delegation engine over extended operational lifecycles \[cite: 3, 18\_1, 64\].
+Project-reported empirical data on the CARF Cynefin routing mechanism demonstrates exceptional reliability, achieving an 89.5% F1-equivalent router performance across hundreds of labeled epistemic queries \[cite: 18\_1\]. **[CONTRADICTED — the operator measured this same mechanism at 61.2% micro accuracy against a 44.9% three-tier baseline, with Complex recall 11.8% (2/17) and Chaotic 0% (0/9); the earlier 91.4% figure was corrected as an arithmetic error. Model routing on this basis is rejected on evidence. Cynefin for artifact selection, for query→engine routing, and as a prior to a learning router are unaffected. See ADR-0005.]** By enforcing this classification, tasks involving deep uncertainty are routed to models capable of hypothesis generation, whereas standard operational maintenance bypasses expensive inference entirely. Furthermore, the routing decisions, along with their associated confidence metrics and evidence provenance, are logged continuously into an epistemic state ledger to monitor for routing drift and to ensure the statistical reliability of the delegation engine over extended operational lifecycles \[cite: 3, 18\_1, 64\].
 
 ## **Plane 5: The Trust, Formal Verification, and Context Transport Plane**
 
