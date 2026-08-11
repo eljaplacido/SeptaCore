@@ -93,6 +93,27 @@ the same landing.**
   methods marked `@generative`, so an agent's inference surface is
   enumerable without reading its source.
 
+### Declared uncertainty (Article X)
+
+- **KN-10 (Ubiquitous):** Every generative output contract shall carry a
+  field in which the model declares what it does not know — the questions
+  whose answers would change the result. The field shall be part of the
+  type, so a model cannot return a confident answer without also returning
+  the basis on which it is not confident.
+
+  Prose asking a model to "flag uncertainty" is advice it may skip. A field
+  on a frozen dataclass is a thing the decoder will refuse to build without.
+  That is the difference between hoping for Socratic behaviour and typing it.
+
+- **KN-11 (Unwanted):** If a generative method's declared return type
+  provides no such field, then that is a defect in the contract rather than
+  in the model, and the contract shall be corrected under Article IX.
+
+  `TaskPlan` was such a contract: it obliged a plan, a failing test path,
+  steps and a rationale, and nothing about what the plan depended on being
+  true. Every plan it ever produced was therefore unconditionally confident
+  by construction.
+
 ## Interpreter-conditional verification (measured)
 
 KN-2 and KN-5 are load-bearing on some supported interpreters and dead code

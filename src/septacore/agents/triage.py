@@ -28,6 +28,10 @@ class TaskPlan:
     failing_test_path: str
     steps: tuple[str, ...]
     rationale: str
+    # KN-10: what the plan depends on being true. A field rather than prose,
+    # because prose asking a model to flag uncertainty is advice it may skip
+    # and a required field is one the decoder refuses to build without.
+    open_questions: tuple[str, ...] = ()
 
 
 @dataclass
@@ -73,5 +77,18 @@ class TriageAgent(SeptaAgent):
         via `python scripts/check.py`, and only then may implementation
         steps appear. Keep steps atomic and independently verifiable, and
         state in the rationale which spec in specs/ the plan traces to.
+
+        You cannot read files or run commands: plan from the context you are
+        given. That is deliberate (Article II rule 5), and it is why
+        open_questions exists.
+
+        Populate open_questions with what this plan depends on being true and
+        you could not confirm from the context provided: an interface you
+        could not inspect, an ambiguous objective, a decision that is the
+        operator's to make. Name the question, not a hedge, and say when an
+        answer would change the plan's shape rather than its detail. Do not
+        ask to read files — record the unverified assumption as a question
+        and plan anyway. An empty list asserts that nothing was assumed, so
+        leave it empty only when that is true (AGENTS.md, Article X).
         """
         ...
