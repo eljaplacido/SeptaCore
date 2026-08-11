@@ -3,6 +3,9 @@
 These tests are the executable form of AGENTS.md Article II: typed state,
 deterministic tools as plain methods, generative loops as ellipsis methods
 with docstring-derived prompts and typed output contracts.
+
+TriageAgent's ready-work behavior follows SPEC-0001 BL-8: work is sourced
+through the dependency-aware BeadsLedger.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from septacore.agents import (
     generative,
 )
 from septacore.agents.base import SeptaAgent, is_generative
+from septacore.beads import Bead
 
 
 @pytest.fixture()
@@ -28,9 +32,14 @@ def repo(tmp_path: Path) -> Path:
     beads = tmp_path / ".beads"
     beads.mkdir()
     issues = [
-        {"id": "t-1", "type": "task", "priority": 2, "status": "ready", "title": "medium"},
-        {"id": "t-2", "type": "bug", "priority": 0, "status": "ready", "title": "critical"},
-        {"id": "t-3", "type": "task", "priority": 1, "status": "closed", "title": "done"},
+        {"id": "t-1", "type": "task", "priority": 2, "status": "ready",
+         "title": "medium", "deps": []},
+        {"id": "t-2", "type": "bug", "priority": 0, "status": "ready",
+         "title": "critical", "deps": []},
+        {"id": "t-3", "type": "task", "priority": 1, "status": "closed",
+         "title": "done", "deps": []},
+        {"id": "t-4", "type": "feature", "priority": 1, "status": "ready",
+         "title": "blocked by open dep", "deps": ["t-1"]},
     ]
     (beads / "issues.jsonl").write_text(
         "\n".join(json.dumps(i) for i in issues), encoding="utf-8"
@@ -51,10 +60,14 @@ class StubStrategy:
 
 
 class TestDeterministicTools:
-    def test_ready_issues_filters_and_sorts_by_priority(self, repo: Path) -> None:
+    def test_bl8_ready_issues_is_typed_dependency_aware_and_sorted(
+        self, repo: Path
+    ) -> None:
         agent = TriageAgent(repo_root=repo)
         ready = agent.ready_issues()
-        assert [i["id"] for i in ready] == ["t-2", "t-1"]
+        assert all(isinstance(b, Bead) for b in ready)
+        # t-4 is excluded: its dep t-1 is ready, not closed (BL-3).
+        assert [b.id for b in ready] == ["t-2", "t-1"]
 
     def test_state_is_typed_and_snapshotable(self, repo: Path) -> None:
         agent = TriageAgent(repo_root=repo)
@@ -74,8 +87,9 @@ class TestGenerativeKernel:
 
     def test_generative_call_without_strategy_fails_loudly(self, repo: Path) -> None:
         agent = TriageAgent(repo_root=repo)
+        bead = Bead(id="t-2", type="bug", title="critical")
         with pytest.raises(MissingStrategyError):
-            agent.plan_task({"id": "t-2"})
+            agent.plan_task(bead)
 
     def test_prompt_is_compiled_from_docstrings_and_state(self, repo: Path) -> None:
         plan = TaskPlan(
@@ -86,8 +100,9 @@ class TestGenerativeKernel:
         )
         strategy = StubStrategy(canned=plan)
         agent = TriageAgent(repo_root=repo, strategy=strategy)
+        bead = Bead(id="t-2", type="bug", title="critical")
 
-        result = agent.plan_task({"id": "t-2"})
+        result = agent.plan_task(bead)
 
         assert result is plan
         call = strategy.calls[0]
@@ -98,7 +113,7 @@ class TestGenerativeKernel:
         # ...task instruction from the method docstring...
         assert "failing" in call.instruction
         # ...arguments and typed state travel with the call...
-        assert call.arguments == {"bead": {"id": "t-2"}}
+        assert call.arguments == {"bead": bead}
         assert call.state["repo_root"] == repo
         # ...and the output contract is the return annotation.
         assert call.return_type is TaskPlan
@@ -106,7 +121,7 @@ class TestGenerativeKernel:
     def test_generative_methods_require_docstrings(self) -> None:
         with pytest.raises(TypeError, match="docstring"):
 
-            class BadAgent(SeptaAgent):  # noqa: F841
+            class BadAgent(SeptaAgent):
                 @generative
                 def undocumented(self) -> str:
                     ...

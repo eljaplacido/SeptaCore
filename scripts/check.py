@@ -16,6 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 CHECKS: list[tuple[str, list[str]]] = [
+    ("lint (ruff)", [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
     ("unit tests", [sys.executable, "-m", "pytest"]),
 ]
 
@@ -23,7 +24,7 @@ CHECKS: list[tuple[str, list[str]]] = [
 def main() -> int:
     for name, cmd in CHECKS:
         print(f"[check] {name}: {' '.join(cmd)}", flush=True)
-        result = subprocess.run(cmd, cwd=REPO_ROOT)
+        result = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
         if result.returncode != 0:
             print(f"[check] RED - {name} failed (exit {result.returncode})")
             return result.returncode

@@ -28,3 +28,8 @@ pythonpath = ["src"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
+
+[tool.ruff.lint]
+# PIE790 flags "unnecessary" `...` bodies, but the ellipsis body is the
+# NOOA generative-method marker mandated by AGENTS.md Article II.
+ignore = ["PIE790"]

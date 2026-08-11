@@ -1,17 +1,18 @@
 """Reference agent demonstrating the NOOA pattern end to end.
 
-``TriageAgent`` is the first concrete SeptaCore worker: it reads the local
-beads ledger deterministically and delegates planning to a generative loop.
-Use it as the template for every future agent class.
+``TriageAgent`` is the first concrete SeptaCore worker: it sources ready
+work from the beads ledger deterministically (SPEC-0001, BL-8) and
+delegates planning to a generative loop. Use it as the template for every
+future agent class.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from septacore.agents.base import SeptaAgent, generative
+from septacore.beads import Bead, BeadsLedger
 
 
 @dataclass(frozen=True)
@@ -49,18 +50,12 @@ class TriageAgent(SeptaAgent):
     # --- Deterministic tools: standard methods, no inference involved. ---
 
     @property
-    def beads_path(self) -> Path:
-        return self.repo_root / ".beads" / "issues.jsonl"
+    def ledger(self) -> BeadsLedger:
+        return BeadsLedger(path=self.repo_root / ".beads" / "issues.jsonl")
 
-    def load_issues(self) -> list[dict]:
-        """Parse the Git-bound beads ledger into structured records."""
-        lines = self.beads_path.read_text(encoding="utf-8").splitlines()
-        return [json.loads(line) for line in lines if line.strip()]
-
-    def ready_issues(self) -> list[dict]:
-        """Ready-state work, ordered by priority tier (0 = critical first)."""
-        ready = [i for i in self.load_issues() if i.get("status") == "ready"]
-        return sorted(ready, key=lambda i: i.get("priority", 4))
+    def ready_issues(self) -> list[Bead]:
+        """BL-8: dependency-aware ready work, critical priority first."""
+        return self.ledger.ready()
 
     def mark_reviewed(self, bead_id: str) -> None:
         """Record that this session has triaged a bead (typed state update)."""
@@ -70,7 +65,7 @@ class TriageAgent(SeptaAgent):
     # --- Generative loops: ellipsis bodies, delegated to the LLM strategy. ---
 
     @generative
-    def plan_task(self, bead: dict) -> TaskPlan:
+    def plan_task(self, bead: Bead) -> TaskPlan:
         """Produce a TaskPlan for the given bead.
 
         The plan must honor the TDD Iron Rail: steps[0] authors a failing

@@ -20,8 +20,9 @@ from __future__ import annotations
 
 import functools
 import inspect
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
-from typing import Any, Callable, Protocol, TypeVar, get_type_hints
+from typing import Any, Protocol, TypeVar, get_type_hints
 
 _GENERATIVE_ATTR = "__septacore_generative__"
 
@@ -81,7 +82,7 @@ def generative(method: F) -> F:
     signature = inspect.signature(method)
 
     @functools.wraps(method)
-    def wrapper(self: "SeptaAgent", *args: Any, **kwargs: Any) -> Any:
+    def wrapper(self: SeptaAgent, *args: Any, **kwargs: Any) -> Any:
         bound = signature.bind(self, *args, **kwargs)
         bound.apply_defaults()
         arguments = {k: v for k, v in bound.arguments.items() if k != "self"}
