@@ -1,0 +1,112 @@
+# SPEC-0012: The Declared Gate
+
+- **Status:** Active
+- **Date:** 2026-08-11
+- **Beads:** septa-49, septa-67, septa-78
+- **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
+  SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
+  AGENTS.md Article I (the gate is the only oracle)
+
+## Motivation
+
+The gate runs six Python-shaped stages hardcoded in source. Dogfooding
+against five of the operator's real projects showed what that costs.
+
+**It punishes a project for not being SeptaCore.** The lint stage runs
+`ruff check src tests scripts`. On a project whose code lives in
+`backend/app` and `frontend/src`, ruff finds none of those paths and exits
+non-zero, so the gate reports:
+
+```
+[check] RED - lint (ruff) failed (exit 1)
+```
+
+A stage that linted **zero files** reported RED. That is the exact mirror of
+the failure GT-6 forbids: GT-6 says a zero denominator must be NOT MEASURED
+rather than GREEN, and here a zero denominator became RED. Both are the gate
+reporting a verdict it did not earn.
+
+**It cannot wrap what is already there.** Two projects in the portfolio have
+a *better* gate than this one — `npm run check` across a 2×2 OS/Node matrix
+with a Postgres service, and `scripts/verify.sh` with a four-value exit
+contract. Replacing either would be a regression. The harness must be able to
+declare an incumbent as a step and contribute only what is missing.
+
+**It forces a small project to pretend.** A two-commit repository must
+fabricate `specs/`, `.pi/skills/` and two memory manifests before it can get
+lint and tests. That is the opposite of a *minimum viable* harness.
+
+## Decision: JSON, not TOML
+
+The declaration is `.septacore.json`. TOML would be the conventional choice
+and cannot be used: `tomllib` arrived in Python 3.11, `requires-python` is
+`>=3.10`, and a TOML dependency would break ADR-0001's zero-runtime-dependency
+stance. This is not hypothetical — a test using `tomllib` passed locally on
+3.13 and failed CI on 3.10 the same day this specification was written. JSON
+is stdlib on every supported version and matches the ledger's existing JSONL
+convention.
+
+## Requirements (EARS)
+
+### The declaration
+
+- **DG-1 (Ubiquitous):** The gate shall read its ordered steps from
+  `.septacore.json` at the governed root when that file exists, and shall
+  otherwise use its built-in stages, so a repository that has declared
+  nothing still gets a working gate.
+- **DG-2 (Ubiquitous):** Each step shall declare a `name` and an `argv` list.
+  It may declare `cwd` relative to the governed root, a `kind` of
+  `blocking`, `advisory` or `ratchet`, and a `requires` list of paths that
+  make the step applicable.
+- **DG-3 (Ubiquitous):** `argv` shall be a list, never a shell string, so a
+  step is identical on PowerShell and POSIX and cannot be reinterpreted by a
+  shell.
+
+### Applicability, and the honesty rules
+
+- **DG-4 (State-driven):** While any path in a step's `requires` is absent
+  from the governed root, that step shall be reported as NOT APPLICABLE,
+  shall not run, and shall not count towards a pass.
+- **DG-5 (Unwanted):** If every declared step is not applicable, then the
+  gate shall report NOT MEASURED and fail. This is GT-6 at the gate level: a
+  gate that ran nothing has verified nothing.
+- **DG-6 (Ubiquitous):** The gate shall print a summary naming how many steps
+  ran, how many were skipped, and why, so a narrowed gate is visible rather
+  than inferred from a green line.
+
+### The exit contract
+
+- **DG-7 (Ubiquitous):** The gate shall exit `0` when every applicable
+  blocking step passed, `1` when a blocking step failed, `2` when the gate
+  could not measure, and `3` when an advisory or ratchet step regressed.
+
+  Two exit values cannot express the difference between *this code is wrong*
+  and *I could not tell*. The operator's own `scripts/verify.sh` already
+  encodes this, written against measured failures: *"ruff must exist. A
+  missing linter is 'could not measure', never 'clean'"*, and *"pytest exit 5
+  = NO TESTS COLLECTED. The gate ran and verified nothing."* This requirement
+  adopts that contract rather than reinventing a worse one.
+
+- **DG-8 (Unwanted):** If a step's executable cannot be found, then the gate
+  shall report *could not measure* for that step rather than a failure,
+  because a missing toolchain is not a defect in the code under test.
+
+### Against quiet narrowing
+
+- **DG-9 (Ubiquitous):** The gate shall report the census of source
+  languages present in the governed root alongside the steps that ran, so a
+  language with no blocking step touching it is visible in the output.
+
+  This is the risk the declaration creates and it must not be left implicit.
+  GT-3 pins the built-in stage list in a test *SeptaCore owns*; moving the
+  list into a file the governed repository controls reopens that hole one
+  level down. A repository could pass by declaring one trivially-true step.
+  The census does not prevent that — it makes it impossible to do silently.
+
+## Deliberate non-goals
+
+The census reports; it does not veto. A rule that failed the gate whenever
+some language lacked coverage would be unenforceable on a repository with a
+vendored dependency, a generated file, or a language the operator has
+deliberately excluded — and an unenforceable rule gets disabled, taking the
+honest reporting with it.

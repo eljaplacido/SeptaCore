@@ -1,0 +1,292 @@
+"""The declared gate (SPEC-0012).
+
+Steps come from `.septacore.json` at the governed root when it exists, and
+from built-in defaults otherwise. That is what lets one harness govern a
+Python package, a TypeScript monorepo and a Terraform tree without any of
+them being shaped like SeptaCore.
+
+Two honesty rules carry the design:
+
+* a step whose `requires` paths are absent is NOT APPLICABLE -- it does not
+  run and does not count towards a pass (DG-4);
+* a gate where nothing was applicable is NOT MEASURED, not green (DG-5).
+
+Exit contract (DG-7), adopted from the operator's own verify.sh rather than
+reinvented: 0 pass, 1 a blocking step failed, 2 could not measure, 3 an
+advisory or ratchet step regressed.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DECLARATION = ".septacore.json"
+
+EXIT_PASS = 0
+EXIT_FAILED = 1
+EXIT_COULD_NOT_MEASURE = 2
+EXIT_REGRESSED = 3
+
+KINDS = frozenset({"blocking", "advisory", "ratchet"})
+
+# DG-9: extensions worth naming in the census. A language present here with
+# no blocking step touching it is reported, never silently ignored.
+CENSUS_LANGUAGES: dict[str, str] = {
+    ".py": "Python", ".ts": "TypeScript", ".tsx": "TypeScript",
+    ".js": "JavaScript", ".jsx": "JavaScript", ".go": "Go", ".rs": "Rust",
+    ".java": "Java", ".cs": "C#", ".rb": "Ruby", ".php": "PHP",
+    ".sql": "SQL", ".tf": "Terraform", ".gd": "GDScript", ".sh": "Shell",
+    ".ps1": "PowerShell",
+}
+
+IGNORED_DIRS = frozenset({
+    ".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__",
+    ".pytest_cache", ".ruff_cache", ".mypy_cache", "target", "vendor",
+})
+
+
+class DeclarationError(RuntimeError):
+    """`.septacore.json` exists but cannot be used (DG-2)."""
+
+
+@dataclass(frozen=True)
+class Step:
+    """One gate step."""
+
+    name: str
+    argv: tuple[str, ...]
+    cwd: str = "."
+    kind: str = "blocking"
+    requires: tuple[str, ...] = ()
+
+    def applicable(self, root: Path) -> bool:
+        """DG-4: every required path must exist under the governed root."""
+        return all((root / required).exists() for required in self.requires)
+
+
+@dataclass(frozen=True)
+class StepResult:
+    step: Step
+    status: str  # passed | failed | not-applicable | could-not-measure
+    exit_code: int | None = None
+
+
+@dataclass
+class GateReport:
+    """What the gate did, in enough detail that narrowing is visible."""
+
+    root: Path
+    results: list[StepResult] = field(default_factory=list)
+    census: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def ran(self) -> list[StepResult]:
+        return [r for r in self.results if r.status in {"passed", "failed"}]
+
+    @property
+    def skipped(self) -> list[StepResult]:
+        return [r for r in self.results if r.status == "not-applicable"]
+
+    def exit_code(self) -> int:
+        """DG-5/DG-7: the contract, in precedence order."""
+        if any(r.status == "could-not-measure" for r in self.results):
+            return EXIT_COULD_NOT_MEASURE
+        if not self.ran:
+            return EXIT_COULD_NOT_MEASURE
+        for result in self.results:
+            if result.status == "failed" and result.step.kind == "blocking":
+                return EXIT_FAILED
+        if any(r.status == "failed" for r in self.results):
+            return EXIT_REGRESSED
+        return EXIT_PASS
+
+
+def builtin_steps() -> list[Step]:
+    """DG-1: what a repository that has declared nothing still gets."""
+    py = sys.executable
+    return [
+        # `requires` must cover EVERY path the argv names. Requiring only
+        # `src` let ruff run against absent `tests`/`scripts` and exit E902 --
+        # a step that linted nothing reporting RED, which is septa-78 again.
+        Step("lint (ruff)", (py, "-m", "ruff", "check", "src", "tests", "scripts"),
+             requires=("src", "tests", "scripts")),
+        Step("core memory caps", (py, "-m", "septacore.memory"), requires=("MEMORY.md",)),
+        Step("repo map freshness", (py, "-m", "septacore.repomap", "--check"),
+             requires=("llms.txt",)),
+        Step("spec traceability", (py, "-m", "septacore.traceability"), requires=("specs",)),
+        Step("skill integrity", (py, "-m", "septacore.skills"), requires=(".pi/skills",)),
+        Step("unit tests", (py, "-m", "pytest"), requires=("tests",)),
+    ]
+
+
+def load_steps(root: Path) -> list[Step]:
+    """DG-1/DG-2/DG-3: declared steps, or the built-in ones."""
+    declaration = root / DECLARATION
+    if not declaration.is_file():
+        return builtin_steps()
+
+    try:
+        payload = json.loads(declaration.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise DeclarationError(f"{DECLARATION} is not valid JSON: {exc}") from exc
+
+    raw_steps = payload.get("steps")
+    if not isinstance(raw_steps, list) or not raw_steps:
+        raise DeclarationError(f"{DECLARATION} declares no steps")
+
+    steps: list[Step] = []
+    for index, raw in enumerate(raw_steps):
+        name = raw.get("name")
+        argv = raw.get("argv")
+        if not name or not isinstance(argv, list) or not argv:
+            raise DeclarationError(f"step {index} needs a name and a non-empty argv list")
+        if not all(isinstance(part, str) for part in argv):
+            # DG-3: a list, never a shell string.
+            raise DeclarationError(f"step {name!r}: argv must be a list of strings")
+        kind = raw.get("kind", "blocking")
+        if kind not in KINDS:
+            raise DeclarationError(f"step {name!r}: kind must be one of {sorted(KINDS)}")
+        steps.append(Step(
+            name=name,
+            argv=tuple(argv),
+            cwd=raw.get("cwd", "."),
+            kind=kind,
+            requires=tuple(raw.get("requires", ())),
+        ))
+    return steps
+
+
+def census(root: Path) -> dict[str, int]:
+    """DG-9: source languages present, so an ungoverned one is visible."""
+    counts: dict[str, int] = {}
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        if any(part in IGNORED_DIRS for part in path.parts):
+            continue
+        language = CENSUS_LANGUAGES.get(path.suffix.lower())
+        if language:
+            counts[language] = counts.get(language, 0) + 1
+    return dict(sorted(counts.items(), key=lambda item: -item[1]))
+
+
+def run(root: Path, steps: list[Step] | None = None) -> GateReport:
+    """Execute the applicable steps and report what actually happened."""
+    report = GateReport(root=root, census=census(root))
+    for step in steps if steps is not None else load_steps(root):
+        if not step.applicable(root):
+            report.results.append(StepResult(step, "not-applicable"))
+            continue
+        # DG-8: a missing toolchain is not a defect in the code under test.
+        if shutil.which(step.argv[0]) is None and not Path(step.argv[0]).exists():
+            report.results.append(StepResult(step, "could-not-measure"))
+            continue
+        completed = subprocess.run(
+            list(step.argv), cwd=root / step.cwd, check=False,
+            stdin=subprocess.DEVNULL,  # PS-14
+        )
+        report.results.append(StepResult(
+            step, "passed" if completed.returncode == 0 else "failed",
+            completed.returncode,
+        ))
+    return report
+
+
+def report_lines(report: GateReport) -> list[str]:
+    """DG-6/DG-9: the summary that makes a narrowed gate visible."""
+    lines = [f"[check] repository: {report.root}"]
+    for result in report.results:
+        if result.status == "not-applicable":
+            missing = ", ".join(
+                r for r in result.step.requires
+                if not (report.root / r).exists()
+            )
+            lines.append(f"[check] SKIP {result.step.name} - requires {missing}")
+        elif result.status == "could-not-measure":
+            lines.append(
+                f"[check] COULD NOT MEASURE {result.step.name} - "
+                f"{result.step.argv[0]} not found"
+            )
+        elif result.status == "failed":
+            lines.append(
+                f"[check] {'RED' if result.step.kind == 'blocking' else 'REGRESSED'}"
+                f" - {result.step.name} (exit {result.exit_code})"
+            )
+
+    ran, skipped = len(report.ran), len(report.skipped)
+    lines.append(f"[check] {ran} step(s) ran, {skipped} not applicable")
+
+    if report.census:
+        covered = " ".join(
+            " ".join(r.step.argv) for r in report.ran if r.step.kind == "blocking"
+        ).lower()
+        # DG-9: name every language present; mark those no blocking step touched.
+        parts = []
+        for language, count in report.census.items():
+            # Match the language name or a DOTTED extension. A bare extension
+            # substring-matches unrelated words -- "ts" is inside "scripts",
+            # which reported TypeScript as covered by a Python lint step.
+            seen = language.lower() in covered or any(
+                ext in covered
+                for ext, name in CENSUS_LANGUAGES.items() if name == language
+            )
+            parts.append(f"{language}:{count}{'' if seen else ' (no blocking step)'}")
+        lines.append(f"[check] languages present - {', '.join(parts)}")
+
+    code = report.exit_code()
+    verdict = {
+        EXIT_PASS: "GREEN - all applicable steps passed",
+        EXIT_FAILED: "RED - a blocking step failed",
+        EXIT_COULD_NOT_MEASURE: "NOT MEASURED - the gate verified nothing",
+        EXIT_REGRESSED: "REGRESSED - an advisory or ratchet step grew",
+    }[code]
+    lines.append(f"[check] {verdict}")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Gate entry point over the declared steps."""
+    import argparse
+
+    from septacore.repo import (
+        UngovernedRepositoryError,
+        require_governed,
+        resolve_root,
+    )
+
+    parser = argparse.ArgumentParser(description="Run the declared gate.")
+    parser.add_argument("--repo", default=None, help="repository to govern")
+    args = parser.parse_args(argv)
+
+    root = resolve_root(args.repo)
+    try:
+        require_governed(root)
+    except UngovernedRepositoryError as exc:
+        print(f"[check] NOT MEASURED - {exc}")
+        return EXIT_COULD_NOT_MEASURE
+
+    try:
+        steps = load_steps(root)
+    except DeclarationError as exc:
+        print(f"[check] NOT MEASURED - {exc}")
+        return EXIT_COULD_NOT_MEASURE
+
+    print(f"[check] repository: {root}", flush=True)
+    report = GateReport(root=root, census=census(root))
+    for step in steps:
+        if step.applicable(root) and shutil.which(step.argv[0]) is not None:
+            print(f"[check] {step.name}", flush=True)
+        report.results.extend(run(root, [step]).results)
+
+    for line in report_lines(report)[1:]:
+        print(line)
+    return report.exit_code()
+
+
+if __name__ == "__main__":  # pragma: no cover - thin CLI wrapper
+    raise SystemExit(main())
