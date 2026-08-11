@@ -1,0 +1,12 @@
+---
+description: SeptaCore constitution — authoritative for all work in this repository
+alwaysApply: true
+---
+
+Read `AGENTS.md` and follow it. It is the constitution and it is
+authoritative for every agent, in every shell.
+
+This file deliberately restates nothing from it. Two copies drift, and this
+repository exists to make that kind of drift visible.
+
+One command means green: `septacore check`.

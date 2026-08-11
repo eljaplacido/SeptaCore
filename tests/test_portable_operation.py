@@ -203,3 +203,89 @@ class TestGateTargeting:
         output = capsys.readouterr().out
         assert "NOT MEASURED" in output
         assert "GREEN" not in output
+
+
+class TestConsoleEntryPoint:
+    """PO-7..PO-10: the operator-facing surface."""
+
+    def test_po7_the_entry_point_is_declared_for_installation(self) -> None:
+        import tomllib
+
+        config = tomllib.loads(
+            (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert config["project"]["scripts"]["septacore"] == "septacore.cli:main"
+
+    def test_po7_the_cli_gate_stages_match_the_script(self) -> None:
+        """Two entry points to one gate must not drift apart."""
+        import importlib.util
+
+        from septacore.cli import GATE_STAGES
+
+        path = Path(__file__).resolve().parent.parent / "scripts" / "check.py"
+        spec = importlib.util.spec_from_file_location("septacore_check_cli", path)
+        assert spec is not None and spec.loader is not None
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+
+        assert [n for n, _ in GATE_STAGES] == [n for n, _ in script.CHECKS]
+
+    def test_po8_subcommands_act_on_the_resolved_root(
+        self, governed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.cli import main as cli_main
+
+        assert cli_main(["--repo", str(governed), "ready"]) == 0
+        assert str(governed.resolve()) in capsys.readouterr().out
+
+    def test_po9_claim_reaches_in_progress(self, governed: Path) -> None:
+        """Work in flight was invisible: a bead went ready -> closed in one
+        step because no sanctioned command reached in_progress."""
+        from septacore.beads import BeadsLedger
+        from septacore.cli import main as cli_main
+
+        ledger = BeadsLedger(path=governed / ".beads" / "issues.jsonl")
+        bead = ledger.create(type="task", title="claimable", provenance="test")
+
+        assert cli_main(["--repo", str(governed), "claim", bead.id]) == 0
+        assert ledger.get(bead.id).status == "in_progress"
+        assert bead.id not in [b.id for b in ledger.ready()]
+
+    def test_po10_the_governed_root_is_reported(
+        self, governed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.cli import main as cli_main
+
+        cli_main(["--repo", str(governed), "list"])
+        assert f"repository: {governed.resolve()}" in capsys.readouterr().out
+
+    def test_po8_an_ungoverned_repository_is_refused(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.cli import main as cli_main
+
+        assert cli_main(["--repo", str(tmp_path), "ready"]) == 1
+        assert "NOT MEASURED" in capsys.readouterr().out
+
+    def test_po8_repo_is_accepted_after_the_subcommand_too(
+        self, governed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Found by using it: --repo only worked BEFORE the subcommand, which
+        is not where a person types it."""
+        from septacore.cli import main as cli_main
+
+        assert cli_main(["ready", "--repo", str(governed)]) == 0
+        assert str(governed.resolve()) in capsys.readouterr().out
+
+    def test_po8_both_flag_positions_resolve_the_same_root(
+        self, governed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.cli import main as cli_main
+
+        cli_main(["--repo", str(governed), "list"])
+        before = capsys.readouterr().out.splitlines()[0]
+        cli_main(["list", "--repo", str(governed)])
+        after = capsys.readouterr().out.splitlines()[0]
+        assert before == after

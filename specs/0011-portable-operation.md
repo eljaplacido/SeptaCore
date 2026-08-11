@@ -72,6 +72,23 @@ their own checkout.
   vacuous pass. This is GT-6 applied at the root level: a repository the
   harness has never been installed into is *not measured*, not green.
 
+### The operator-facing surface
+
+- **PO-7 (Ubiquitous):** A single console entry point, `septacore`, shall
+  expose the harness's commands, so daily operation requires neither
+  `python -m` nor knowledge of module paths.
+- **PO-8 (Ubiquitous):** Every subcommand shall accept `--repo`, and shall
+  act on the resolved root rather than on its own checkout.
+- **PO-9 (Ubiquitous):** The ledger shall support claiming work — a
+  transition to `in_progress` — because BL-6 defines the status, BL-5
+  requires transitions to persist, and no sanctioned command reached it
+  while Article IV forbids hand-editing the file. Work in flight was
+  therefore invisible: a bead went from `ready` to `closed` in one step, and
+  a p0 defect went from nonexistent to closed in a single commit.
+- **PO-10 (Ubiquitous):** The entry point shall report the governed root
+  before acting, so an operator can see which repository a command touched
+  rather than infer it.
+
 ## Deliberate non-goals
 
 Making the *stage list* configurable per repository is SPEC-0012 (septa-49),
