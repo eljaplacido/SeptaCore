@@ -91,7 +91,10 @@ class TestGateStages:
             check, "CHECKS", [("first", ["a"]), ("second", ["b"]), ("third", ["c"])]
         )
 
-        assert check.main() == 3, "the failing stage's exit code must propagate"
+        # Explicit argv: main() with none parses sys.argv, which under pytest
+        # is pytest's own command line, so the result depended on how the
+        # suite was invoked. Latent since check.py gained argparse in PO-2.
+        assert check.main([]) == 3, "the failing stage's exit code must propagate"
         assert calls == ["a", "b"], "the gate must stop at the failing stage"
         output = capsys.readouterr().out
         assert "second" in output
@@ -107,7 +110,7 @@ class TestGateStages:
 
         monkeypatch.setattr(check.subprocess, "run", lambda *a, **k: Result())
         monkeypatch.setattr(check, "CHECKS", [("only", ["x"])])
-        assert check.main() == 0
+        assert check.main([]) == 0
         assert "GREEN" in capsys.readouterr().out
 
 
