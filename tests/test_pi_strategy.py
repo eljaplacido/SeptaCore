@@ -11,13 +11,16 @@ Bead: septa-6.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from septacore import strategies
 from septacore.agents.base import GenerativeCall
 from septacore.agents.triage import TaskPlan
 from septacore.strategies import (
@@ -279,6 +282,38 @@ class TestEndToEnd:
         assert Path(resolved).is_file(), "an absolute path passes through"
         with pytest.raises(PiInvocationError, match="not-on-path-anywhere"):
             resolve_executable("not-on-path-anywhere")
+
+    def test_ps14_runner_detaches_child_stdin(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Pi blocks forever on an open stdin.
+
+        Measured: the live default-provider call was killed after nine
+        minutes with zero bytes on stdout and stderr, while the identical
+        invocation with stdin closed finished in sixty-two seconds. Only the
+        real runner is affected -- the injected fake has no stdin at all,
+        which is why the whole suite stayed green over a hang.
+        """
+        captured: dict[str, object] = {}
+
+        def fake_run(argv: Sequence[str], **kwargs: object) -> object:
+            captured.update(kwargs)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        monkeypatch.setattr(strategies.subprocess, "run", fake_run)
+        monkeypatch.setattr(strategies, "resolve_executable", lambda name: name)
+
+        strategies.subprocess_runner(["pi", "--print"])
+
+        assert captured["stdin"] is subprocess.DEVNULL
+
+    # An end-to-end variant of PS-14 -- launching a child that reads stdin
+    # through the real runner -- was written and then deleted. Under pytest,
+    # stdin is already at EOF, so the child reads nothing whether or not
+    # DEVNULL is passed: the test passed with the fix removed and could not
+    # fail. Article I calls that coverage theater. The pin is the assertion
+    # above, on the invocation contract; the behaviour itself was verified by
+    # running the harness for real (SPEC-0003, PS-14 provenance).
 
     def test_ps7_nonzero_exit_raises_with_stderr(
         self, tmp_path: Path, call: GenerativeCall

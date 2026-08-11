@@ -145,6 +145,11 @@ def subprocess_runner(command: Sequence[str]) -> RunnerResult:
         errors="replace",
         shell=False,
         check=False,
+        # PS-14: Pi blocks indefinitely on an open stdin, so an inherited one
+        # turns every generative call into a hang with no diagnostic -- in CI,
+        # cron, or any parent that keeps stdin open. The payload travels as a
+        # file (PS-4); the child has nothing to read.
+        stdin=subprocess.DEVNULL,
     )
     return RunnerResult(
         exit_code=completed.returncode,
