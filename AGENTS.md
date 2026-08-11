@@ -76,7 +76,8 @@ Every code change must be traceable to a spec and a bead.
 - All machine-generated planning artifacts (scratch plans, summaries,
   intermediate architectures) go to `history/`, never the repository root.
 - Issue tracking is local and Git-bound: query, create, and update work
-  items in `.beads/issues.jsonl`. Discovered bugs and refactoring
+  items with `python -m septacore.beads` (`list`, `ready`, `create`,
+  `close`), never by editing `.beads/issues.jsonl` by hand. Discovered bugs and refactoring
   opportunities are logged there with a provenance tag linking the parent
   task — never silently fixed in-band, never dropped.
 - Priority tiers: 0 critical (halt feature work), 1 high, 2 medium

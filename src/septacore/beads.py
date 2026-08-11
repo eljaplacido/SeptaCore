@@ -7,8 +7,10 @@ Article IV).
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -148,3 +150,81 @@ class BeadsLedger:
     def _write(self, beads: list[Bead]) -> None:
         text = "\n".join(json.dumps(b.to_record()) for b in beads) + "\n"
         self.path.write_text(text, encoding="utf-8")
+
+
+def default_ledger_path() -> Path:
+    """BC-7: the repository's ledger, resolved from this module's location."""
+    return Path(__file__).resolve().parent.parent.parent / ".beads" / "issues.jsonl"
+
+
+def _format(bead: Bead) -> str:
+    return f"{bead.id:<10} p{bead.priority}  {bead.status:<12} {bead.title}"
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m septacore.beads",
+        description="Deterministic CLI over the Git-bound beads ledger (SPEC-0004).",
+    )
+    parser.add_argument("--ledger", type=Path, default=None, help="path to issues.jsonl")
+    subcommands = parser.add_subparsers(dest="command")
+
+    subcommands.add_parser("list", help="print every bead")
+    subcommands.add_parser("ready", help="print dependency-aware ready work")
+
+    create = subcommands.add_parser("create", help="append a new bead")
+    # Domain validation stays with the ledger (SPEC-0001), so argparse does not
+    # duplicate VALID_TYPES and cannot bypass main()'s exit-code contract.
+    create.add_argument(
+        "--type", required=True, help=f"one of {', '.join(sorted(VALID_TYPES))}"
+    )
+    create.add_argument("--title", required=True)
+    create.add_argument("--provenance", required=True, help="parent task or origin")
+    create.add_argument("--priority", type=int, default=2, choices=range(5))
+    create.add_argument("--deps", nargs="*", default=[])
+
+    close = subcommands.add_parser("close", help="mark a bead closed")
+    close.add_argument("bead_id")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """BC-1..BC-8: deterministic CLI over the ledger."""
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_usage()
+        return 2
+
+    ledger = BeadsLedger(path=args.ledger or default_ledger_path())
+    try:
+        if args.command == "list":
+            for bead in ledger.load():
+                print(_format(bead))
+        elif args.command == "ready":
+            for bead in ledger.ready():
+                print(_format(bead))
+        elif args.command == "create":
+            bead = ledger.create(
+                type=args.type,
+                title=args.title,
+                provenance=args.provenance,
+                priority=args.priority,
+                deps=tuple(args.deps),
+            )
+            print(f"created {bead.id}: {bead.title}")
+        elif args.command == "close":
+            bead = ledger.set_status(args.bead_id, "closed")
+            print(f"{bead.id} -> closed: {bead.title}")
+    except KeyError as exc:
+        print(f"error: no such bead {exc}")
+        return 1
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

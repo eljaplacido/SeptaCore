@@ -21,7 +21,10 @@ build/implement/fix intent. It may never be skipped or reordered.
 1. **RED** — Author a failing test under `tests/` that encodes the EARS
    requirement. Run `python scripts/check.py` and confirm it fails *for the
    expected reason* (read the assertion error; an import error or typo does
-   not count as a valid red).
+   not count as a valid red). Write interface stubs whose bodies raise
+   `NotImplementedError` first, so the red comes from behaviour rather than
+   from a collection error, and add imports only when they are used, so the
+   lint stage does not mask the test stage.
 2. **GREEN** — Write the minimum implementation to pass. Run the checks and
    confirm exit code 0.
 3. **REFACTOR** — Improve structure only under green, with no behavior

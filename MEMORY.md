@@ -20,7 +20,7 @@
 - Spec-first ordering: specs/ + ADR first, `.beads/issues.jsonl` second,
   code third. Every change traces to a spec and a bead.
 - Planning artifacts go to `history/`, never the repository root.
-- Beads writes go through `septacore.beads.BeadsLedger` (provenance
+- Beads: use `python -m septacore.beads list|ready|create|close` (provenance
   mandatory). Priorities: 0 critical .. 4 backlog.
 
 ## Architecture anchors
