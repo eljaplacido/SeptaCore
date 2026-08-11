@@ -220,3 +220,22 @@ class TestBuiltinHonesty:
                 assert path in step.requires, (
                     f"{step.name}: argv names {path!r} but requires does not"
                 )
+
+    def test_dg9_the_census_prunes_rather_than_filters(self, tmp_path: Path) -> None:
+        """rglob descends into vendored trees and discards them afterwards,
+        which measured 461ms to count 28 files. Pruning must make a large
+        ignored tree cost nothing."""
+        heavy = tmp_path / "node_modules" / "pkg"
+        heavy.mkdir(parents=True)
+        for i in range(300):
+            (heavy / f"m{i}.js").write_text("", encoding="utf-8")
+        (tmp_path / "real.py").write_text("", encoding="utf-8")
+
+        import time
+
+        start = time.perf_counter()
+        counts = census(tmp_path)
+        elapsed = time.perf_counter() - start
+
+        assert counts == {"Python": 1}
+        assert elapsed < 0.25, f"census walked the pruned tree ({elapsed:.3f}s)"
