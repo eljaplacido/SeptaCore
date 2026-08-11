@@ -1,0 +1,88 @@
+# SPEC-0010: The Verification Gate and Skill Integrity
+
+- **Status:** Active
+- **Date:** 2026-08-11
+- **Beads:** septa-42, septa-43
+- **Traces to:** AGENTS.md Article I (the gate is the Iron Rail's only oracle),
+  Article VI (skills), ADR-0002 (the same-gate invariant), ADR-0003 (Level 1
+  quality anchors)
+
+## Motivation
+
+Two gaps found by the same audit, with the same root cause: **the gate
+anchors only what it can compute.**
+
+Across twelve merges in one day, module names (RM-6) and EARS identifiers
+(TR-2) never drifted, because a stage recomputes them. Every drift that *was*
+found lived in prose no stage reads — a specification describing a fixed
+defect as live, a requirement count, a plane label, a stale docstring range.
+
+The two worst instances of that were not accidents of content but of
+coverage:
+
+- **`scripts/check.py` had no tests at all.** It is the single control every
+  article routes through: Article I's red/green oracle, and the thing CM-5,
+  RM-6, RM-7 and TR-3 are all written about. Deleting an entire stage from
+  `CHECKS`, or swallowing a non-zero return code, left all 123 tests passing.
+  Every quality claim in this repository is downstream of a file nobody
+  verified.
+- **`.pi/skills/` is the only artifact class no stage reads.** That is
+  precisely why the skills rotted while everything else held: two rows of the
+  `verify` skill's triage table pointed an agent at the *opposite* of the
+  correct action after TR-7 and CM-7 landed, and a `beads create` command in
+  the same skill was missing two required flags for weeks. ADR-0002 names the
+  same-gate invariant over "code or skill or memory manifest"; for skills it
+  was not honoured.
+
+A skill is executable instruction. When it is wrong, an agent does the wrong
+thing with full confidence, and it does so at the moment it is already
+confused — which is exactly when a triage table is consulted.
+
+## Requirements (EARS)
+
+### The gate itself
+
+- **GT-1 (Ubiquitous):** The gate shall run a declared, ordered sequence of
+  stages, printing each stage's name and command before running it, so its
+  behaviour is auditable without reading its source.
+- **GT-2 (Unwanted):** If any stage exits non-zero, then the gate shall stop
+  at that stage, report which stage failed and with what code, and propagate
+  a non-zero exit. It shall never report GREEN when a stage has failed.
+- **GT-3 (Ubiquitous):** The declared stages shall cover every deterministic
+  anchor the constitution relies on: lint, core-memory validation, repository
+  map freshness, specification traceability, skill integrity, and the unit
+  tests. Removing an anchor from the sequence shall fail the suite, so the
+  gate cannot be quietly narrowed.
+
+### Skill integrity
+
+- **GT-4 (Ubiquitous):** Every directory under `.pi/skills/` shall contain a
+  `SKILL.md` whose YAML frontmatter declares `name` and `description`, and
+  whose `name` equals its directory name.
+- **GT-5 (Unwanted):** If a skill cites a `python -m septacore.<module>`
+  command whose module does not exist, or a `python scripts/<file>` that is
+  not present, then the gate shall fail naming both the skill and the missing
+  target. A skill that instructs an agent to run a command that cannot run is
+  worse than no skill, because the agent trusts it.
+
+## Deliberate non-goals
+
+This gate checks that a skill is *well-formed*, not that it is *correct*. No
+deterministic check can tell whether a triage table maps a failure to the
+right action — that judgement stays with review, exactly as SPEC-0007 keeps
+assertion strength outside the traceability gate.
+
+**It also does not check arguments, and that limit is worth stating plainly
+because one of the defects in the motivation above escapes it.** The `beads
+create` command in the `verify` skill named a module that exists
+(`septacore.beads`) with flags that were incomplete. GT-5 resolves the
+*target*, not the *invocation*, so it would not have caught that. Validating
+flags means either executing the command or reaching into each module's
+argument parser, which couples the gate to every module's internals for a
+defect class seen once. Recorded as a bead rather than built, per Article
+VIII, and noted here so the next reader does not assume more coverage than
+exists.
+
+What GT-4 and GT-5 do buy is that a skill naming a module or script which
+does not exist — the more common and more silent failure — becomes
+impossible to merge.
