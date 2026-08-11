@@ -1,0 +1,82 @@
+# SPEC-0011: Portable Operation
+
+- **Status:** Active
+- **Date:** 2026-08-11
+- **Beads:** septa-46, septa-36
+- **Traces to:** ADR-0006 (single-repository spine), AGENTS.md Article I (the
+  gate is the only oracle), SPEC-0010 (the gate's own contract)
+
+## Motivation
+
+Every tool in this repository assumes it lives inside the repository it
+governs. Two call sites make that concrete:
+
+```
+beads.py:157       Path(__file__).resolve().parent.parent.parent / ".beads" / "issues.jsonl"
+scripts/check.py:16  REPO_ROOT = Path(__file__).resolve().parent.parent
+```
+
+Installed with `pip install septacore`, the first resolves the ledger to
+`<venv>/Lib/.beads/issues.jsonl`. The second is worse: pointed at another
+project, the gate runs every stage with `cwd=REPO_ROOT`, so it lints and
+tests **SeptaCore** and reports GREEN about a repository it never read.
+
+This is not a configuration gap. **The gate has no concept of a governed
+repository distinct from itself**, and every claim of the form "humans, CI
+and agents all see the same gate" is true only in the degenerate case where
+governed and governor are the same tree.
+
+It went unnoticed because it is unobservable from the inside. A portfolio
+audit across five real projects found it in all five, along with its
+companion defect — three stages that reported GREEN over an absence, fixed
+separately as SPEC-0010 GT-6.
+
+Portability is also now a prerequisite rather than a distribution concern:
+the harness is to be driven from the Pi CLI against real projects as its
+acid test (septa-56), which cannot happen while the tools can only govern
+their own checkout.
+
+## Requirements (EARS)
+
+- **PO-1 (Ubiquitous):** The governed repository root shall be resolved in
+  strict precedence — an explicit argument, then the `SEPTACORE_REPO`
+  environment variable, then the **nearest ancestor of the working directory
+  carrying a governed marker**, then the Git top level *only if it too
+  carries one*, then the working directory itself. It shall never be derived
+  from the location of the installed module.
+- **PO-6 (Unwanted):** If the Git top level carries no governed marker, then
+  it shall not be selected as the root.
+
+  This requirement exists because the obvious design is unsafe and was
+  caught by its own test rather than in review. The first draft of PO-1 fell
+  back to the Git top level unconditionally. On the operator's machine
+  `C:\Users` is itself a Git working tree, so resolution from any directory
+  beneath it returned `C:\Users` — the harness would have taken the entire
+  home directory as the repository it governs, and run a gate over it.
+
+  An enclosing unrelated repository is not a rare accident; dotfile
+  management, a stray `git init`, or a home-directory backup all produce it.
+  Walking up for an artifact the harness itself installed is the only
+  fallback that cannot escape into somebody else's tree.
+- **PO-2 (Ubiquitous):** Every gate entry point shall accept an explicit
+  root, so a caller can govern a repository without changing directory.
+- **PO-3 (Ubiquitous):** The beads ledger shall be located under the
+  resolved root, so an installed harness reads the project's ledger rather
+  than one beside its own source.
+- **PO-4 (Ubiquitous):** The gate shall run each stage with the resolved root
+  as the working directory, and shall print that root before the first
+  stage, so a run against the wrong tree is visible in its first line rather
+  than inferred from its results.
+- **PO-5 (Unwanted):** If a resolved root contains none of the artifacts the
+  harness governs, then the gate shall say so and fail rather than report a
+  vacuous pass. This is GT-6 applied at the root level: a repository the
+  harness has never been installed into is *not measured*, not green.
+
+## Deliberate non-goals
+
+Making the *stage list* configurable per repository is SPEC-0012 (septa-49),
+not this one. That change is larger and carries a real risk — a declaration
+the governed repository controls is a place the gate can be quietly narrowed,
+which is the hole GT-3 was written to close one level up. This specification
+only moves the *root* out of `__file__`; the stages stay pinned in code and
+stay honest.
