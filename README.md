@@ -29,6 +29,55 @@ pip install -e ".[dev]"
 python scripts/check.py
 ```
 
+## Daily use
+
+Install once so the command works from any directory, against any repository:
+
+```powershell
+pipx install --editable C:\path\to\SeptaCore
+```
+
+Then, from anywhere:
+
+```powershell
+septacore ready                 # dependency-aware work, highest priority first
+septacore claim septa-12        # take it (ready -> in_progress)
+septacore check                 # the one gate: lint, memory, map, traceability, skills, tests
+septacore close septa-12
+```
+
+Every subcommand accepts `--repo`, in either position, so one installed
+harness governs many projects:
+
+```powershell
+septacore check --repo C:\path\to\another-project
+```
+
+The governed repository is printed before anything runs, and a tree carrying
+none of the harness's artifacts reports `NOT MEASURED` rather than a green it
+did not earn.
+
+### In an agent shell
+
+Every shell reads the same constitution; none of it is shell-specific.
+
+| Shell | Entry point | Notes |
+| :--- | :--- | :--- |
+| **Pi** | `AGENTS.md` (auto-discovered) | The default. `pi` in the repository root |
+| **Claude Code** | `CLAUDE.md` → `AGENTS.md` | `/check`, `/ready`, `/verify` slash commands |
+| **Cursor** | `.cursor/rules/septacore.mdc` | Always applied |
+| **OpenCode** | `AGENTS.md` | |
+
+The pointer files deliberately restate nothing from `AGENTS.md`. Two copies
+drift, and this repository exists to make that kind of drift visible.
+
+### Provider
+
+Provider and model are configuration, not source (SPEC-0005). The default is
+`opencode-go` / `glm-5`; override with `SEPTACORE_PROVIDER` and
+`SEPTACORE_MODEL`. The credential preflight names the exact environment
+variable it needs rather than failing inside the provider.
+
 ## The one rule that matters
 
 No implementation code before a confirmed failing test. Read `AGENTS.md`
