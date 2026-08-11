@@ -152,9 +152,16 @@ class BeadsLedger:
         self.path.write_text(text, encoding="utf-8")
 
 
-def default_ledger_path() -> Path:
-    """BC-7: the repository's ledger, resolved from this module's location."""
-    return Path(__file__).resolve().parent.parent.parent / ".beads" / "issues.jsonl"
+def default_ledger_path(root: str | Path | None = None) -> Path:
+    """BC-7/PO-3: the governed repository's ledger.
+
+    Resolved through SPEC-0011, never from this module's location: installed
+    into a virtualenv, `__file__` would point the ledger at site-packages
+    rather than at the project.
+    """
+    from septacore.repo import resolve_root
+
+    return resolve_root(root) / ".beads" / "issues.jsonl"
 
 
 def _format(bead: Bead) -> str:

@@ -9,11 +9,18 @@ Exit code 0 = green, non-zero = red.
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from septacore.repo import (  # noqa: E402  (path set above so this runs uninstalled)
+    UngovernedRepositoryError,
+    require_governed,
+    resolve_root,
+)
 
 CHECKS: list[tuple[str, list[str]]] = [
     ("lint (ruff)", [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
@@ -25,10 +32,26 @@ CHECKS: list[tuple[str, list[str]]] = [
 ]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the deterministic gate.")
+    parser.add_argument("--repo", default=None, help="repository to govern (PO-2)")
+    args = parser.parse_args(argv)
+
+    root = resolve_root(args.repo)
+    try:
+        # PO-5: a tree the harness was never installed into is NOT MEASURED.
+        require_governed(root)
+    except UngovernedRepositoryError as exc:
+        print(f"[check] NOT MEASURED - {exc}")
+        return 1
+
+    # PO-4: name the governed root before the first stage, so a run against
+    # the wrong tree is visible in line one rather than inferred afterwards.
+    print(f"[check] repository: {root}", flush=True)
+
     for name, cmd in CHECKS:
         print(f"[check] {name}: {' '.join(cmd)}", flush=True)
-        result = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
+        result = subprocess.run(cmd, cwd=root, check=False)
         if result.returncode != 0:
             print(f"[check] RED - {name} failed (exit {result.returncode})")
             return result.returncode
