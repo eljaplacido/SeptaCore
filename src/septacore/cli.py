@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             return _run_gate(root)
         if args.command == "memory":
-            return memory.main()
+            return memory.main(root_arg)
         if args.command == "trace":
             return traceability.main(root_arg)
         if args.command == "skills":

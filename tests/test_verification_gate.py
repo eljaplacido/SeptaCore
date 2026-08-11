@@ -72,9 +72,11 @@ class TestGateStages:
             assert anchor in joined, f"{anchor} is no longer a gate stage"
 
     def test_gt2_a_failing_stage_stops_the_gate_and_propagates(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """The other mutation that survived: never returning non-zero."""
+        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
         check = load_check()
         calls: list[str] = []
 
@@ -91,18 +93,22 @@ class TestGateStages:
             check, "CHECKS", [("first", ["a"]), ("second", ["b"]), ("third", ["c"])]
         )
 
-        # Explicit argv: main() with none parses sys.argv, which under pytest
-        # is pytest's own command line, so the result depended on how the
-        # suite was invoked. Latent since check.py gained argparse in PO-2.
-        assert check.main([]) == 3, "the failing stage's exit code must propagate"
+        # Explicit argv AND explicit --repo. A bare main() parses sys.argv,
+        # which under pytest is pytest's own command line; and without --repo
+        # the root resolution shells out to git, which the fake run above
+        # would intercept.
+        argv = ["--repo", str(tmp_path)]
+        assert check.main(argv) == 3, "the failing stage's exit code must propagate"
         assert calls == ["a", "b"], "the gate must stop at the failing stage"
         output = capsys.readouterr().out
         assert "second" in output
         assert "GREEN" not in output
 
     def test_gt2_all_stages_green_reports_green(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
+        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
         check = load_check()
 
         class Result:
@@ -110,7 +116,7 @@ class TestGateStages:
 
         monkeypatch.setattr(check.subprocess, "run", lambda *a, **k: Result())
         monkeypatch.setattr(check, "CHECKS", [("only", ["x"])])
-        assert check.main([]) == 0
+        assert check.main(["--repo", str(tmp_path)]) == 0
         assert "GREEN" in capsys.readouterr().out
 
 
@@ -218,6 +224,6 @@ class TestNoVacuousGreen:
         (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
         (tmp_path / "USER.md").write_text("   \n", encoding="utf-8")
         monkeypatch.chdir(tmp_path)
-        assert memory_main() == 1
+        assert memory_main([]) == 1
         output = capsys.readouterr().out
         assert "GREEN" not in output

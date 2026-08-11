@@ -64,17 +64,23 @@ def resolve_root(
 
     here = (Path.cwd() if cwd is None else Path(cwd)).resolve()
 
-    # Walk up for an artifact the harness itself installed. This is the only
-    # fallback that cannot escape into an unrelated tree.
+    top = git_toplevel(here)
+
+    # PO-11: a repository boundary is a boundary. Walk up for an artifact the
+    # harness installed, but never above the Git working tree containing us.
+    # Without this bound, a directory merely NAMED `specs/` in an unrelated
+    # ancestor captured the resolution -- PO-6's guard below was never
+    # reached, because this loop returned first.
     for candidate in (here, *here.parents):
         if is_governed(candidate):
             return candidate
+        if top is not None and candidate == top:
+            break
 
     # PO-6: the Git top level is accepted ONLY if it is itself governed. An
     # enclosing unrelated repository is common -- on the machine this was
     # written, C:\Users is a Git working tree, so an unconditional fallback
     # would have taken the entire home directory as the governed repository.
-    top = git_toplevel(here)
     if top is not None and is_governed(top):
         return top
     return here
