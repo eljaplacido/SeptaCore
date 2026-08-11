@@ -4,6 +4,9 @@ Deliberately NOT part of scripts/check.py: the gate must stay deterministic,
 offline, and free (SPEC-0003, PS-10). Run this by hand when you want to
 confirm the harness can actually reach a model.
 
+Provider and model resolve per SPEC-0005: an explicit flag, then
+SEPTACORE_PROVIDER / SEPTACORE_MODEL, then the opencode-go default.
+
 Usage:
     python scripts/smoke_pi.py [--provider NAME] [--model PATTERN]
 """
@@ -17,22 +20,27 @@ from pathlib import Path
 from septacore.agents.triage import TriageAgent
 from septacore.beads import Bead
 from septacore.memory import CoreMemory
-from septacore.strategies import PiInvocationError, PiStrategy
+from septacore.strategies import (
+    MissingCredentialError,
+    PiInvocationError,
+    PiStrategy,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--provider", default="openrouter")
-    parser.add_argument("--model", default="anthropic/claude-haiku-4.5")
+    parser.add_argument("--provider", default=None)
+    parser.add_argument("--model", default=None)
     args = parser.parse_args()
 
+    strategy = PiStrategy(
+        repo_root=REPO_ROOT, provider=args.provider, model=args.model
+    )
     agent = TriageAgent(
         repo_root=REPO_ROOT,
-        strategy=PiStrategy(
-            repo_root=REPO_ROOT, provider=args.provider, model=args.model
-        ),
+        strategy=strategy,
         core_memory=CoreMemory(root=REPO_ROOT),
     )
 
@@ -40,11 +48,15 @@ def main() -> int:
     bead = ready[0] if ready else Bead(
         id="smoke-1", type="task", title="Add a CONTRIBUTING.md quickstart"
     )
+    config = strategy.config
     print(f"[smoke] planning {bead.id}: {bead.title}")
-    print(f"[smoke] provider={args.provider} model={args.model}\n")
+    print(f"[smoke] provider={config.provider} model={config.model}\n")
 
     try:
         plan = agent.plan_task(bead)
+    except MissingCredentialError as exc:
+        print(f"[smoke] NOT CONFIGURED: {exc}")
+        return 2
     except PiInvocationError as exc:
         print(f"[smoke] FAILED to reach the model: {exc}")
         return 1

@@ -20,6 +20,7 @@ import pytest
 from septacore.agents.base import GenerativeCall
 from septacore.agents.triage import TaskPlan
 from septacore.strategies import (
+    MissingCredentialError,
     PiDecodeError,
     PiInvocationError,
     PiStrategy,
@@ -100,11 +101,15 @@ def call() -> GenerativeCall:
     )
 
 
+TEST_ENV = {"OPENCODE_API_KEY": "test-key"}
+
+
 @pytest.fixture()
 def strategy(tmp_path: Path) -> PiStrategy:
     (tmp_path / "history").mkdir()
     return PiStrategy(
         repo_root=tmp_path,
+        env=TEST_ENV,
         runner=FakeRunner(RunnerResult(exit_code=0, stdout=SUCCESS_STDOUT)),
     )
 
@@ -244,7 +249,9 @@ class TestEndToEnd:
         by name, which surfaced as a raw FileNotFoundError."""
         (tmp_path / "history").mkdir()
         strategy = PiStrategy(
-            repo_root=tmp_path, executable="septacore-nonexistent-binary"
+            repo_root=tmp_path,
+            env=TEST_ENV,
+            executable="septacore-nonexistent-binary",
         )
         with pytest.raises(PiInvocationError, match="septacore-nonexistent-binary"):
             strategy.complete(call)
@@ -261,7 +268,34 @@ class TestEndToEnd:
         (tmp_path / "history").mkdir()
         strategy = PiStrategy(
             repo_root=tmp_path,
+            env=TEST_ENV,
             runner=FakeRunner(RunnerResult(exit_code=127, stdout="", stderr="pi: not found")),
         )
         with pytest.raises(PiInvocationError, match="not found"):
             strategy.complete(call)
+
+    def test_mc4_missing_credential_fails_before_any_subprocess(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        (tmp_path / "history").mkdir()
+        runner = FakeRunner(RunnerResult(exit_code=0, stdout=SUCCESS_STDOUT))
+        strategy = PiStrategy(repo_root=tmp_path, env={}, runner=runner)
+        with pytest.raises(MissingCredentialError, match="OPENCODE_API_KEY"):
+            strategy.complete(call)
+        assert runner.commands == [], "must fail before launching anything"
+
+    def test_mc1_mc6_strategy_uses_resolved_defaults(self, tmp_path: Path) -> None:
+        (tmp_path / "history").mkdir()
+        strategy = PiStrategy(repo_root=tmp_path, env=TEST_ENV)
+        assert strategy.config.provider == "opencode-go"
+        assert strategy.config.model == "glm-5"
+
+    def test_mc2_strategy_honours_environment_override(self, tmp_path: Path) -> None:
+        (tmp_path / "history").mkdir()
+        strategy = PiStrategy(
+            repo_root=tmp_path,
+            env={"SEPTACORE_PROVIDER": "openrouter", "SEPTACORE_MODEL": "a/b",
+                 "OPENROUTER_API_KEY": "k"},
+        )
+        assert strategy.config.provider == "openrouter"
+        assert strategy.config.model == "a/b"

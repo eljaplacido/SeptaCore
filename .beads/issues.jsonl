@@ -9,3 +9,4 @@
 {"id": "septa-9", "type": "feature", "priority": 1, "status": "closed", "title": "Beads CLI (python -m septacore.beads): list/ready/create/close without bespoke one-liners", "deps": [], "provenance": "session-friction", "created": "2026-08-11"}
 {"id": "septa-10", "type": "task", "priority": 2, "status": "ready", "title": "Gate check: every EARS requirement id in specs/ must be referenced by at least one test", "deps": [], "provenance": "session-friction", "created": "2026-08-11"}
 {"id": "septa-11", "type": "chore", "priority": 3, "status": "ready", "title": "Bound history/ growth: PiStrategy writes two artifacts per generative call", "deps": [], "provenance": "septa-6", "created": "2026-08-11"}
+{"id": "septa-12", "type": "feature", "priority": 1, "status": "closed", "title": "Resolve provider/model from config instead of hardcoding; default to opencode-go with credential preflight", "deps": [], "provenance": "operator", "created": "2026-08-11"}

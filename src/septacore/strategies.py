@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,8 +38,69 @@ REQUIRED_FLAGS: tuple[str, ...] = (
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
+# MC-1: subscription provider with reasoning models, usable unattended.
+DEFAULT_PROVIDER = "opencode-go"
+DEFAULT_MODEL = "glm-5"
+
+# MC-3: mirrors the variables Pi itself reads. Providers deliberately absent
+# authenticate by other means (github-copilot uses OAuth) or are operator
+# defined in models.json (a local GX10 endpoint), so MC-5 exempts them.
+CREDENTIAL_ENV: dict[str, tuple[str, ...]] = {
+    "anthropic": ("ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"),
+    "google": ("GEMINI_API_KEY",),
+    "groq": ("GROQ_API_KEY",),
+    "huggingface": ("HF_TOKEN",),
+    "mistral": ("MISTRAL_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
+    "opencode": ("OPENCODE_API_KEY",),
+    "opencode-go": ("OPENCODE_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "xai": ("XAI_API_KEY",),
+    "zai": ("ZAI_API_KEY",),
+}
+
+
 class PiInvocationError(RuntimeError):
     """Pi failed to produce a usable response (PS-6, PS-7)."""
+
+
+class MissingCredentialError(RuntimeError):
+    """The resolved provider has no credential in the environment (MC-4)."""
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """Resolved provider and model for one strategy instance."""
+
+    provider: str
+    model: str
+
+
+def resolve_model_config(
+    provider: str | None = None,
+    model: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> ModelConfig:
+    """MC-1/MC-2: explicit argument, then environment, then defaults."""
+    environment = os.environ if env is None else env
+    return ModelConfig(
+        provider=provider or environment.get("SEPTACORE_PROVIDER") or DEFAULT_PROVIDER,
+        model=model or environment.get("SEPTACORE_MODEL") or DEFAULT_MODEL,
+    )
+
+
+def require_credentials(provider: str, env: Mapping[str, str]) -> None:
+    """MC-4/MC-5: fail before launching Pi when no credential is present."""
+    accepted = CREDENTIAL_ENV.get(provider)
+    if not accepted:
+        return
+    if any(env.get(name) for name in accepted):
+        return
+    raise MissingCredentialError(
+        f"provider {provider!r} needs one of {', '.join(accepted)} in the "
+        "environment; set it, or choose another provider with "
+        "SEPTACORE_PROVIDER/SEPTACORE_MODEL"
+    )
 
 
 class PiDecodeError(RuntimeError):
@@ -96,10 +158,18 @@ class PiStrategy:
     """LLMStrategy backed by the Pi terminal agent (SPEC-0003)."""
 
     repo_root: Path
-    provider: str = "anthropic"
-    model: str = "haiku"
+    provider: str | None = None
+    model: str | None = None
     executable: str = "pi"
+    # MC-6: the environment is injected state, never read from a global at
+    # call time, so configuration is inspectable and testable.
+    env: Mapping[str, str] = field(default_factory=lambda: dict(os.environ), repr=False)
     runner: Runner = field(default=subprocess_runner, repr=False)
+
+    @property
+    def config(self) -> ModelConfig:
+        """MC-1/MC-2: the resolved provider and model for this instance."""
+        return resolve_model_config(self.provider, self.model, self.env)
 
     def build_command(
         self, call: GenerativeCall, payload_path: Path, system_prompt_path: Path
@@ -109,13 +179,14 @@ class PiStrategy:
         Both prompts travel as file paths: the shell corrupts inline JSON,
         and any newline inside an argv value makes Pi exit silently.
         """
+        config = self.config
         return [
             self.executable,
             *REQUIRED_FLAGS,
             "--provider",
-            self.provider,
+            config.provider,
             "--model",
-            self.model,
+            config.model,
             "--system-prompt",
             str(system_prompt_path.resolve()),
             f"@{payload_path.resolve()}",
@@ -171,6 +242,7 @@ class PiStrategy:
 
     def complete(self, call: GenerativeCall) -> Any:
         """PS-1: run Pi and decode its answer into call.return_type."""
+        require_credentials(self.config.provider, self.env)
         payload_path = self.write_payload(call)
         system_prompt_path = self.write_system_prompt(call)
         result = self.runner(
