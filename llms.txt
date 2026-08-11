@@ -42,6 +42,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - ADR-0004 - Per-Plane Language Contract
 - ADR-0005 - Promotion Decisions from Already-Measured Evidence
 - ADR-0006 - Single-Repository Scope, and the Extension Boundary
+- ADR-0007 - Antifragility, Security, Context Discipline, and Delivery Targets
 
 ## Conventions
 
