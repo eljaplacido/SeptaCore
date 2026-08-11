@@ -19,3 +19,15 @@ build/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Machine-local agent-harness state. A shared .claude/settings.json may be
+# committed as prompts-as-code; the .local variant is per-machine and is not.
+.claude/settings.local.json
+
+# Ephemeral git worktrees created by parallel agent runs. These are full
+# checkouts of this repository; committing them would nest repositories.
+.claude/worktrees/
+
+# Exported agent session transcripts. These are machine-generated planning
+# artifacts: Article IV puts them in history/, never the operational root.
+cursor_*.md

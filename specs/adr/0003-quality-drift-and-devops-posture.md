@@ -71,13 +71,24 @@ micro-PRs, squash-only merges with automatic branch deletion, Conventional
 Commit subjects, a PR template carrying the Article III trail, and CI
 running the identical `scripts/check.py` the operator runs locally.
 
-**Known limitation:** GitHub branch protection (required checks, blocked
-direct pushes, required review) returns HTTP 403 on a private repository
-under the free plan. Until the repository is made public or upgraded, "no
-direct pushes to `master`" is a *convention enforced by discipline and CI
-visibility, not by the platform.* This is recorded rather than papered over,
-because an unenforced control that is believed to be enforced is worse than
-a known gap.
+**Resolved (superseding the original limitation).** Branch protection and
+rulesets both returned HTTP 403 — *"Upgrade to GitHub Pro or make this
+repository public"* — so the controls were originally recorded as discipline
+rather than enforcement. The operator chose to make the repository public,
+which unlocks them at no cost. `master` now enforces: mandatory pull
+requests, both `check` matrix legs required and strict (branch must be up to
+date), linear history, no force pushes, no deletion, and `enforce_admins`
+so the owner is bound by the same rules.
+
+The concreteness of the original gap is worth preserving as evidence: while
+it was open, an agent squash-merged PR #1 with zero reviews and nothing
+stopped it. That is what an unenforced control looks like in practice.
+
+**Residual gap, stated rather than papered over:** required approvals are
+zero, because GitHub does not permit self-approval and the project has one
+contributor. Pull requests are compulsory and must be green, but independent
+review is not yet compelled. Trigger to raise it to 1: a second human
+contributor, or any agent obtaining write credentials.
 
 Deferred: `gh-aw` agentic workflows, `gh-proxy`, CODEOWNERS-based review
 routing, and least-privilege split of agent jobs — all Level 3, triggered by

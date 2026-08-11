@@ -27,7 +27,8 @@
 - Every EARS id in `specs/` must be referenced by a test (SPEC-0007), so do
   not commit a specification you are not about to implement.
 - Trunk-based: short-lived branches, micro-PRs, squash merges, Conventional
-  Commit subjects (Article VII).
+  Commit subjects (Article VII). `master` is protected — a direct push is
+  rejected by GitHub, so every change goes through a green PR.
 - Beads: use `python -m septacore.beads list|ready|create|close` (provenance
   mandatory). Priorities: 0 critical .. 4 backlog.
 
