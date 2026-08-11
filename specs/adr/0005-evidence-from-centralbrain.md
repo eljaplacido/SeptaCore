@@ -45,6 +45,35 @@ secret-scanner false positives *after* the tests had already passed.
 Reopening it requires new measurement that beats a simple tier baseline, not
 an activation trigger.
 
+### Scope of that rejection — narrower than first written
+
+The measurement kills one specific mechanism: **a static classifier whose
+predicted lane deterministically selects a model.** That design fails exactly
+where the numbers say it fails — its output *is* the decision, so a 61.2%
+classifier yields a 61.2% decision, and Chaotic at 0% means the hardest lane
+is never routed correctly at all.
+
+Three uses of Cynefin survive untouched, and the first draft of this ADR
+wrongly implied otherwise:
+
+- **Classification as a *prior* to a learning router.** `routekit`
+  (`eljaplacido/complexityrouterkit`) is two independent layers: a complexity
+  classifier *and* a Thompson-sampling bandit that discovers quality-per-cost
+  per tier from recorded outcomes. A bandit that learns from results is
+  structurally robust to a mediocre prior — the classifier supplies tiers,
+  the outcomes correct the choice. That architecture was never measured here,
+  and the CARF result does not transfer to it.
+- **Artifact selection and refusal.** `solutionfactory` uses Cynefin to decide
+  which artifacts a problem deserves and to *refuse* ambiguous input rather
+  than answer it plausibly. A human is in the loop and no model spend depends
+  on the label.
+- **Cynefin as a human heuristic**, which AGENTS.md Article VIII already
+  invokes as the halt-on-Disorder rule.
+
+The rule this ADR actually establishes: **do not let a classifier's output be
+the final decision when the classifier's accuracy is the decision's
+accuracy.** Use it as a signal that something downstream can correct.
+
 **The blueprint's 89.5% figure is unsourced and contradicted, and must be
 annotated as such.** It has already leaked: `EXTERNAL-REVIEW-2026-08-11.md`
 cites it back to us as a cost-efficiency strength. An unmeasured number is
