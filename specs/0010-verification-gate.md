@@ -53,6 +53,25 @@ confused — which is exactly when a triage table is consulted.
   map freshness, specification traceability, skill integrity, and the unit
   tests. Removing an anchor from the sequence shall fail the suite, so the
   gate cannot be quietly narrowed.
+- **GT-6 (Unwanted):** If a stage measures nothing — no requirements declared,
+  no skills discovered, no core-memory content — then it shall report NOT
+  MEASURED and fail, never GREEN.
+
+  **A zero denominator is not a pass.** This was invisible from inside this
+  repository, because `specs/` and `.pi/skills/` are never empty here, and it
+  was found only by pointing the stages at a directory that is not SeptaCore:
+
+  ```
+  [traceability] GREEN - 0/0 requirements verified   exit=0
+  [skills]       GREEN - 0 skills well-formed        exit=0
+  [core-memory]  GREEN - manifests within caps       exit=0   (two empty files)
+  ```
+
+  Every one of those is the gate reporting success over an absence. GT-1's
+  own motivation — that the gate anchors only what it can compute — condemns
+  it: a stage that computed nothing has anchored nothing, and saying GREEN
+  asserts the opposite. The rule generalises beyond these three, so every
+  future stage shall report a denominator and treat zero as unmeasured.
 
 ### Skill integrity
 

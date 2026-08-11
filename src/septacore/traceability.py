@@ -126,6 +126,10 @@ def main(argv: list[str] | None = None) -> int:
 
     traceability = Traceability(root=Path(args.root).resolve())
     total = len(traceability.requirements())
+    if total == 0:
+        # GT-6: "0/0 verified" is an absence reported as a success.
+        print("[traceability] NOT MEASURED - no EARS requirements declared in specs/")
+        return 1
     try:
         orphans = traceability.unreferenced()
     except UnparseableTestError as exc:

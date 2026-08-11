@@ -74,6 +74,10 @@ def main() -> int:
         for name in memory.missing()
     ]
     problems += memory.validate()
+    if not problems and not any(c.strip() for c in memory.manifests().values()):
+        # GT-6: present-but-blank manifests satisfy the cap and anchor nothing.
+        print("[core-memory] NOT MEASURED - every manifest is empty")
+        return 1
     for problem in problems:
         print(f"[core-memory] RED - {problem}")
     if not problems:

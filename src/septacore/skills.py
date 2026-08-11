@@ -122,11 +122,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     root = Path(args.root).resolve()
+    skills = discover(root)
+    if not skills:
+        # GT-6: a stage that measured nothing has anchored nothing.
+        print(f"[skills] NOT MEASURED - no skills found under {SKILLS_DIR}")
+        return 1
     found = violations(root)
     for violation in found:
         print(f"[skills] RED - {violation}")
     if not found:
-        print(f"[skills] GREEN - {len(discover(root))} skills well-formed")
+        print(f"[skills] GREEN - {len(skills)} skills well-formed")
     return 1 if found else 0
 
 
