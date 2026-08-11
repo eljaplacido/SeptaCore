@@ -18,6 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CHECKS: list[tuple[str, list[str]]] = [
     ("lint (ruff)", [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
     ("core memory caps", [sys.executable, "-m", "septacore.memory"]),
+    ("repo map freshness", [sys.executable, "-m", "septacore.repomap", "--check"]),
+    ("spec traceability", [sys.executable, "-m", "septacore.traceability"]),
     ("unit tests", [sys.executable, "-m", "pytest"]),
 ]
 

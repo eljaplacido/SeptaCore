@@ -1,0 +1,45 @@
+# SeptaCore
+
+Agentic development harness at blueprint maturity Level 1.
+Governed by AGENTS.md: no functional change without a failing test
+first (Article I) and a spec plus bead behind it (Article III).
+
+## Commands
+
+- Gate (lint, memory caps, map freshness, traceability, tests): `python scripts/check.py`
+- Work ledger: `python -m septacore.beads {list|ready|create|close}`
+- Regenerate this file: `python -m septacore.repomap --write`
+
+## Modules (src/septacore/)
+
+- `__init__` - SeptaCore: a progressive, seven-plane agentic development harness.
+- `agents` - Typed agent classes (NOOA object-oriented pattern).
+- `agents/base` - NOOA-style agent kernel: typed state, deterministic tools, generative loops.
+- `agents/triage` - Reference agent demonstrating the NOOA pattern end to end.
+- `beads` - Deterministic beads ledger over .beads/issues.jsonl (SPEC-0001).
+- `memory` - Bounded curated core memory (SPEC-0002, Plane 3 Level 1 tier).
+- `repomap` - Deterministic repository map (SPEC-0006).
+- `strategies` - LLM strategy adapters — the only seam between typed code and inference.
+- `traceability` - Specification-to-test traceability gate (SPEC-0007).
+
+## Specifications (specs/)
+
+- SPEC-0001 - Deterministic Beads Ledger
+- SPEC-0002 - Bounded Curated Core Memory
+- SPEC-0003 - Pi LLMStrategy Adapter
+- SPEC-0004 - Beads Command Line Interface
+- SPEC-0005 - Provider and Model Configuration
+- SPEC-0006 - Deterministic Repository Map
+- SPEC-0007 - Specification-to-Test Traceability
+- ADR-0001 - Adopt a Level 0/1 Minimum Viable Harness on the Pi shell
+- ADR-0002 - Plane Activation Map Across Maturity Levels
+- ADR-0003 - Quality-Drift Detection and DevOps Posture
+
+## Conventions
+
+- Agents are typed dataclasses in `src/septacore/agents/`; `...` bodies
+  marked `@generative` delegate to an LLMStrategy, and the docstring is
+  the prompt.
+- Tests live in `tests/test_<topic>.py` and name the EARS requirement
+  id they encode; every id in `specs/` must be referenced by a test.
+- `history/` holds machine-generated artifacts and is git-ignored.

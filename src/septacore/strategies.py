@@ -193,10 +193,12 @@ class PiStrategy:
         ]
 
     def render_system_prompt(self, call: GenerativeCall) -> str:
-        """PS-3: class docstring, anchored by bounded core memory."""
+        """PS-3/PS-13: class docstring, anchored by core memory and repo map."""
         blocks = [call.system_prompt]
         if call.core_memory:
             blocks.append(call.core_memory)
+        if call.repo_map:
+            blocks.append(call.repo_map)
         return "\n\n".join(block for block in blocks if block)
 
     def render_payload(self, call: GenerativeCall) -> str:
