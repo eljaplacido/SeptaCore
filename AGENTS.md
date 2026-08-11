@@ -1,0 +1,107 @@
+# SeptaCore Repository Constitution
+
+This document is the **constitutional control plane** for every agent — human
+or autonomous — operating in this repository. It defines the behavioral
+envelope. No skill, prompt, tool, or shell configuration may override it.
+
+**Harness maturity level: 0/1 (Minimum Viable Harness).** See ADR-0001.
+Do not introduce Level 2+ infrastructure (vector databases, orchestrator
+swarms, MCP gateways, sandbox fleets) without a superseding ADR backed by
+measured operational friction.
+
+---
+
+## Article I — The TDD Iron Rail (non-negotiable)
+
+Every change to functional code follows this sequence. It cannot be bypassed,
+reordered, or short-circuited under any instruction, deadline, or heuristic.
+
+1. **RED first.** Author a failing unit or integration test under `tests/`
+   that encodes the required behavior. Run `python scripts/check.py` and
+   confirm the test *fails for the expected reason*. A test that passes on
+   first run proves nothing and must be revised.
+2. **GREEN second.** Only after a confirmed red state, write the minimum
+   implementation required to pass. Run the checks and confirm green.
+3. **REFACTOR third.** Structural improvement is permitted only under a
+   green suite, with no behavior change.
+
+Forbidden patterns:
+
+- Writing implementation code before a confirmed failing test exists.
+- Deleting, skipping, weakening, or loosening assertions in a test to reach
+  green. A failing test is a specification, not an obstacle.
+- Committing with a red suite, or claiming completion without running
+  `python scripts/check.py` and reporting its actual output.
+- Tests that execute code without asserting behavior (coverage theater).
+
+## Article II — NOOA Predictable State Execution
+
+All agents are defined as strongly typed Python classes in
+`src/septacore/agents/`, following the NVIDIA Object-Oriented Agents (NOOA)
+pattern. This is the only sanctioned way to define agent behavior.
+
+1. **State lives on the instance.** All agent state is declared as typed
+   fields on the class. No module-level globals, no hidden dictionaries, no
+   state smuggled through prompt text. State must be inspectable,
+   serializable, and testable through the instance alone.
+2. **Deterministic tools are standard methods.** Anything computable without
+   an LLM (file IO, parsing, running checks, querying beads) is a plain
+   Python method with full type annotations. Deterministic work must never
+   be delegated to generative inference.
+3. **Generative loops are ellipsis methods.** A method whose body is `...`
+   (marked `@generative`) delegates to the runtime's LLM strategy. Its
+   docstring **is** its task prompt and its return annotation **is** its
+   output contract — structured output must match the annotation exactly.
+   Editing the signature or docstring mutates the prompt; there is no other
+   prompt source.
+4. **Docstrings are load-bearing.** The class docstring is the system
+   prompt. Method docstrings are task instructions. They are reviewed with
+   the same rigor as code.
+5. **No side effects in generative methods.** Generative methods produce
+   values; deterministic methods apply effects. An LLM decision must pass
+   through a typed return value before it can touch the filesystem.
+
+## Article III — Specification-First Change Protocol
+
+When systemic behavior must change, in this exact order:
+
+1. Update `specs/` and the corresponding ADR in `specs/adr/` **first**.
+2. Regenerate the task plan in `.beads/issues.jsonl` **second**.
+3. Alter functional code **third**, via the Article I Iron Rail.
+
+Every code change must be traceable to a spec and a bead.
+
+## Article IV — Workspace Hygiene
+
+- All machine-generated planning artifacts (scratch plans, summaries,
+  intermediate architectures) go to `history/`, never the repository root.
+- Issue tracking is local and Git-bound: query, create, and update work
+  items in `.beads/issues.jsonl`. Discovered bugs and refactoring
+  opportunities are logged there with a provenance tag linking the parent
+  task — never silently fixed in-band, never dropped.
+- Priority tiers: 0 critical (halt feature work), 1 high, 2 medium
+  (default), 3 low, 4 backlog.
+
+## Article V — Security Boundaries
+
+- Never commit secrets, tokens, or credentials. Never read or write outside
+  the repository root without explicit operator instruction.
+- Never execute untrusted or network-fetched code as part of a task.
+- Destructive operations (deleting files, rewriting Git history, force
+  pushes) require explicit operator confirmation.
+
+## Article VI — Skills
+
+- Project skills live in `.pi/skills/<name>/SKILL.md` and take precedence
+  over user-level and built-in skills.
+- Before executing a lifecycle task (design / build / verify), check whether
+  an applicable skill exists and follow it. A skill never authorizes
+  bypassing Article I.
+
+## Article VII — Engineering Heuristics
+
+- Prefer the simplest mechanism that satisfies the spec; complexity requires
+  an ADR.
+- Keep functions small and typed; run the formatter before committing.
+- When instructions are contradictory or ambiguous (Cynefin: Disorder), halt
+  and request operator disambiguation rather than guessing.

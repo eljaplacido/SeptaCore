@@ -1,0 +1,21 @@
+# Machine-generated planning artifacts (Plane 1: keep the operational root clean).
+# The directory itself is tracked via .gitkeep; its contents are not.
+history/*
+!history/.gitkeep
+!history/README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.coverage
+dist/
+build/
+
+# Editor / OS noise
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
