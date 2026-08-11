@@ -96,16 +96,16 @@ a second contributor or by any agent gaining write credentials.
 
 ### Language stack
 
-Python for the agent and cognitive layer (Plane 2), Markdown for the
-constitutional layer (Plane 1), YAML for CI. That is the entire justified
-stack today.
+**Superseded by ADR-0004,** which replaces this paragraph's prose with a
+binding per-plane contract: language, the seam it plugs into, and its
+activation trigger. ADR-0004 also corrects two things stated loosely here —
+an MCP server for this repository belongs in Python rather than TypeScript
+because it would wrap tested Python domain objects, and the simplicity
+heuristic invoked below is Article VIII, not Article VII.
 
-TypeScript enters only if we author MCP servers or Pi extensions; Rust only
-if a profiler shows the compression transport is the bottleneck — which
-presupposes building compression at all; Rego only with the Guardian
-gateway; TLA+ only with concurrent agents. Adding a second language to a
-~1200-line Python repository would multiply toolchain, CI matrix, and
-review surface with no measured benefit, which Article VII forbids.
+The conclusion is unchanged: Python for the agent and cognitive layer
+(Plane 2), Markdown for the constitutional layer (Plane 1), YAML for CI is
+the entire justified stack today.
 
 ## Consequences
 
