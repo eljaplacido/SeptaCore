@@ -94,17 +94,21 @@ def generative(method: F) -> F:
 
     @functools.wraps(method)
     def wrapper(self: SeptaAgent, *args: Any, **kwargs: Any) -> Any:
-        bound = signature.bind(self, *args, **kwargs)
-        bound.apply_defaults()
-        arguments = {k: v for k, v in bound.arguments.items() if k != "self"}
-        call = self._compile_call(method, arguments)
+        # KN-6: the strategy check precedes compilation. Compiling first lets
+        # CoreMemory.render() raise an overflow that masks the real fault, so
+        # the diagnostic names the wrong problem -- and it does prompt-building
+        # work for a call that cannot proceed. KN-7: the test is identity, not
+        # truthiness, so a bound-but-falsy strategy is still used.
         if self.strategy is None:
             raise MissingStrategyError(
                 f"{type(self).__name__}.{method.__name__} is generative but "
                 "no LLMStrategy is bound. Pass strategy=... when constructing "
                 "the agent."
             )
-        return self.strategy.complete(call)
+        bound = signature.bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        arguments = {k: v for k, v in bound.arguments.items() if k != "self"}
+        return self.strategy.complete(self._compile_call(method, arguments))
 
     setattr(wrapper, _GENERATIVE_ATTR, True)
     return wrapper  # type: ignore[return-value]

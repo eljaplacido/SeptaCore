@@ -31,6 +31,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - SPEC-0005 - Provider and Model Configuration
 - SPEC-0006 - Deterministic Repository Map
 - SPEC-0007 - Specification-to-Test Traceability
+- SPEC-0009 - The NOOA Agent Kernel
 - ADR-0001 - Adopt a Level 0/1 Minimum Viable Harness on the Pi shell
 - ADR-0002 - Plane Activation Map Across Maturity Levels
 - ADR-0003 - Quality-Drift Detection and DevOps Posture
