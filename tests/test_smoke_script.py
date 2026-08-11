@@ -54,7 +54,7 @@ class TestSmokeScriptConfiguration:
         monkeypatch.delenv("SEPTACORE_MODEL", raising=False)
         config = load_smoke().build_strategy(None, None).config
         assert config.provider == "opencode-go"
-        assert config.model == "glm-5"
+        assert config.model == "deepseek-v4-pro"
 
     def test_mc7_no_provider_or_model_is_hardcoded_in_the_script(self) -> None:
         """The literal defect MC-7 was written against: the script used to
@@ -65,5 +65,5 @@ class TestSmokeScriptConfiguration:
         )
         _, _, after_docstring = body.partition('"""')
         _, _, code = after_docstring.partition('"""')
-        for hardcoded in ("openrouter", "anthropic", "haiku", "glm-5", "opencode-go"):
+        for hardcoded in ("openrouter", "anthropic", "haiku", "deepseek-v4-pro", "opencode-go"):
             assert hardcoded not in code, f"{hardcoded!r} is hardcoded in smoke_pi.py"

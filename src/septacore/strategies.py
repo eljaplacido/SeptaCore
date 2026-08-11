@@ -40,7 +40,7 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 # MC-1: subscription provider with reasoning models, usable unattended.
 DEFAULT_PROVIDER = "opencode-go"
-DEFAULT_MODEL = "glm-5"
+DEFAULT_MODEL = "deepseek-v4-pro"
 
 # MC-3: mirrors the variables Pi itself reads. Providers deliberately absent
 # authenticate by other means (github-copilot uses OAuth) or are operator
