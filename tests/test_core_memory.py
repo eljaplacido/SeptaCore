@@ -75,6 +75,36 @@ class TestBounds:
         (root / "USER.md").write_text("x" * 2000, encoding="utf-8")
         assert CoreMemory(root=root).validate() == []
 
+    def test_cm4_cap_measures_raw_file_text_not_stripped_content(
+        self, root: Path
+    ) -> None:
+        """The cap bounds what is injected, and whitespace is injected too.
+
+        Measuring `len(content.strip())` would let a file sit over its cap
+        while validate() reported nothing -- the exact mutation that survived
+        the probe. Stripped length is under the cap here; raw length is not.
+        """
+        padded = "x" * 1995 + "\n" * 10
+        assert len(padded.strip()) < 2000 < len(padded)
+        (root / "USER.md").write_text(padded, encoding="utf-8")
+        violations = CoreMemory(root=root).validate()
+        assert len(violations) == 1
+        assert "USER.md" in violations[0]
+
+    def test_cm2_sections_are_separated_not_concatenated(self, root: Path) -> None:
+        """Without a separator the second manifest's header is glued to the
+        end of the first section and stops being a header at all."""
+        block = CoreMemory(root=root).render()
+        assert "\n\n## Core memory (USER.md)" in block
+
+    def test_cm2_section_bodies_are_normalized(self, root: Path) -> None:
+        """Manifest content is stripped before injection, so incidental
+        trailing newlines do not become prompt content."""
+        (root / "USER.md").write_text("\n\n  padded body  \n\n", encoding="utf-8")
+        block = CoreMemory(root=root).render()
+        assert "## Core memory (USER.md)\n\npadded body" in block
+        assert not block.endswith("\n")
+
 
 class TestGateEntryPoint:
     def test_cm5_main_green_within_caps(

@@ -66,6 +66,28 @@ class TestReady:
         assert ready_ids == ["septa-3", "septa-2"]
 
 
+    def test_bl3_a_dep_that_is_neither_ready_nor_closed_still_blocks(
+        self, ledger: BeadsLedger
+    ) -> None:
+        """BL-3 says a dep blocks until it is *closed*, not until it leaves
+        'ready'. Every fixture dep was ready or closed, so a gate testing
+        `!= "ready"` was indistinguishable from one testing `== "closed"` --
+        and `in_progress`/`blocked` deps are the states BL-3 exists for.
+        """
+        blocked = ledger.create(
+            type="task",
+            title="waits on claimed work",
+            provenance="septa-5",
+            deps=("septa-5",),  # septa-5 is in_progress, not closed
+        )
+        assert blocked.id not in [b.id for b in ledger.ready()]
+
+    def test_bl6_blocked_is_a_legal_status(self, ledger: BeadsLedger) -> None:
+        """The status vocabulary is part of the contract; narrowing it
+        silently rejects a transition the spec permits."""
+        assert ledger.set_status("septa-2", "blocked").status == "blocked"
+
+
 class TestCreate:
     def test_bl4_appends_with_auto_id_and_provenance(self, ledger: BeadsLedger) -> None:
         bead = ledger.create(
@@ -97,6 +119,38 @@ class TestCreate:
         with pytest.raises(ValueError, match="type"):
             ledger.create(type="saga", title="nope", provenance="septa-4")
 
+    def test_bl4_empty_provenance_rejected_file_unmodified(
+        self, ledger: BeadsLedger
+    ) -> None:
+        """Article IV's provenance mandate had no test at all: deleting the
+        guard outright changed nothing, so work could be appended with no
+        link to the task that discovered it."""
+        before = ledger.path.read_text(encoding="utf-8")
+        with pytest.raises(ValueError, match="provenance"):
+            ledger.create(type="task", title="orphan", provenance="")
+        assert ledger.path.read_text(encoding="utf-8") == before
+
+    def test_bl4_id_is_max_plus_one_not_count_plus_one(self, tmp_path: Path) -> None:
+        """The canonical id-allocation defect. The shared fixture runs 1..5
+        with no gaps, where count-based and max-based allocation agree; a
+        deleted or reserved id makes them diverge and collide."""
+        path = tmp_path / "gapped.jsonl"
+        gapped = [
+            {"id": "septa-1", "type": "task", "priority": 2, "status": "closed",
+             "title": "first", "deps": [], "provenance": "bootstrap",
+             "created": "2026-08-11"},
+            {"id": "septa-7", "type": "task", "priority": 2, "status": "ready",
+             "title": "seventh", "deps": [], "provenance": "bootstrap",
+             "created": "2026-08-11"},
+        ]
+        path.write_text(
+            "\n".join(json.dumps(i) for i in gapped) + "\n", encoding="utf-8"
+        )
+        ledger = BeadsLedger(path=path)
+        assert ledger.create(type="task", title="next", provenance="septa-7").id == (
+            "septa-8"
+        )
+
 
 class TestSetStatus:
     def test_bl5_transition_persists_and_preserves_others(
@@ -108,7 +162,11 @@ class TestSetStatus:
         assert len(raw) == 5
         by_id = {r["id"]: r for r in raw}
         assert by_id["septa-2"]["status"] == "in_progress"
-        assert by_id["septa-3"]["title"] == "critical, no deps", "others preserved"
+        # BL-1/BL-5: the round-trip must be lossless, field for field. Asserting
+        # one field let to_record() silently drop 'created', which would erase
+        # the creation date of every pre-existing bead on the next rewrite.
+        assert by_id["septa-3"] == FIXTURE_ISSUES[2], "untouched records byte-identical"
+        assert by_id["septa-2"] == {**FIXTURE_ISSUES[1], "status": "in_progress"}
 
     def test_bl6_unknown_bead_or_invalid_status_rejected(
         self, ledger: BeadsLedger
