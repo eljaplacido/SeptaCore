@@ -1,0 +1,286 @@
+"""LLM strategy adapters — the only seam between typed code and inference.
+
+`PiStrategy` (SPEC-0003) bridges a `GenerativeCall` to the locally installed
+Pi terminal agent. Everything about the invocation is deterministic and
+unit-testable: the subprocess itself is injected as a runner seam, so the
+check gate exercises this module with no network access (PS-10).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import re
+import shutil
+import subprocess
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, fields, is_dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, get_args, get_origin, get_type_hints
+
+from septacore.agents.base import GenerativeCall
+
+# PS-2: constitutionally required flags. --no-tools makes side effects
+# physically impossible during generation (AGENTS.md, Article II rule 5);
+# --no-session keeps hot memory ephemeral; --no-skills stops ambient skill
+# discovery from mutating a prompt that must derive solely from docstrings.
+REQUIRED_FLAGS: tuple[str, ...] = (
+    "--print",
+    "--mode",
+    "json",
+    "--no-tools",
+    "--no-session",
+    "--no-skills",
+)
+
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+
+
+class PiInvocationError(RuntimeError):
+    """Pi failed to produce a usable response (PS-6, PS-7)."""
+
+
+class PiDecodeError(RuntimeError):
+    """Pi's response could not be decoded into the declared return type (PS-9)."""
+
+
+@dataclass(frozen=True)
+class RunnerResult:
+    """Captured output of one Pi process."""
+
+    exit_code: int
+    stdout: str
+    stderr: str = ""
+
+
+Runner = Callable[[Sequence[str]], RunnerResult]
+
+
+def resolve_executable(executable: str) -> str:
+    """PS-11: absolute path to *executable*, honouring PATH and PATHEXT.
+
+    npm installs Pi as ``pi.cmd``/``pi.ps1`` on Windows, which CreateProcess
+    cannot find by bare name; ``shutil.which`` applies PATHEXT for us.
+    """
+    resolved = shutil.which(executable)
+    if resolved is None:
+        raise PiInvocationError(
+            f"could not find the {executable!r} executable on PATH; "
+            "install the Pi agent or set PiStrategy(executable=...)"
+        )
+    return resolved
+
+
+def subprocess_runner(command: Sequence[str]) -> RunnerResult:
+    """Default runner: execute Pi as a real subprocess."""
+    argv = [resolve_executable(command[0]), *command[1:]]
+    completed = subprocess.run(
+        argv,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+        check=False,
+    )
+    return RunnerResult(
+        exit_code=completed.returncode,
+        stdout=completed.stdout or "",
+        stderr=completed.stderr or "",
+    )
+
+
+@dataclass
+class PiStrategy:
+    """LLMStrategy backed by the Pi terminal agent (SPEC-0003)."""
+
+    repo_root: Path
+    provider: str = "anthropic"
+    model: str = "haiku"
+    executable: str = "pi"
+    runner: Runner = field(default=subprocess_runner, repr=False)
+
+    def build_command(
+        self, call: GenerativeCall, payload_path: Path, system_prompt_path: Path
+    ) -> list[str]:
+        """PS-2/PS-3/PS-4/PS-12: the exact argv for one invocation.
+
+        Both prompts travel as file paths: the shell corrupts inline JSON,
+        and any newline inside an argv value makes Pi exit silently.
+        """
+        return [
+            self.executable,
+            *REQUIRED_FLAGS,
+            "--provider",
+            self.provider,
+            "--model",
+            self.model,
+            "--system-prompt",
+            str(system_prompt_path.resolve()),
+            f"@{payload_path.resolve()}",
+        ]
+
+    def render_system_prompt(self, call: GenerativeCall) -> str:
+        """PS-3: class docstring, anchored by bounded core memory."""
+        blocks = [call.system_prompt]
+        if call.core_memory:
+            blocks.append(call.core_memory)
+        return "\n\n".join(block for block in blocks if block)
+
+    def render_payload(self, call: GenerativeCall) -> str:
+        """PS-4: instruction, arguments, state, and the output contract."""
+        return "\n".join(
+            [
+                f"# Task: {call.agent_name}.{call.method_name}",
+                "",
+                call.instruction,
+                "",
+                "## Arguments",
+                "",
+                _json_block(call.arguments),
+                "",
+                "## Agent state",
+                "",
+                _json_block(call.state),
+                "",
+                "## Output contract",
+                "",
+                describe_type(call.return_type),
+                "",
+                "Reply with that JSON object and nothing else.",
+                "",
+            ]
+        )
+
+    def write_payload(self, call: GenerativeCall) -> Path:
+        """PS-4: persist the payload under history/ and return its path."""
+        return self._write_artifact(call, "prompt", self.render_payload(call))
+
+    def write_system_prompt(self, call: GenerativeCall) -> Path:
+        """PS-3: persist the system prompt under history/ and return its path."""
+        return self._write_artifact(call, "system", self.render_system_prompt(call))
+
+    def _write_artifact(self, call: GenerativeCall, kind: str, body: str) -> Path:
+        history = self.repo_root / "history"
+        history.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S_%f")
+        path = history / f"{stamp}_{call.agent_name}_{call.method_name}_{kind}.md"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def complete(self, call: GenerativeCall) -> Any:
+        """PS-1: run Pi and decode its answer into call.return_type."""
+        payload_path = self.write_payload(call)
+        system_prompt_path = self.write_system_prompt(call)
+        result = self.runner(
+            self.build_command(call, payload_path, system_prompt_path)
+        )
+        if result.exit_code != 0:
+            raise PiInvocationError(
+                f"pi exited {result.exit_code}: {result.stderr.strip() or 'no stderr'}"
+            )
+        return decode_payload(extract_assistant_text(result.stdout), call.return_type)
+
+
+def extract_assistant_text(stdout: str) -> str:
+    """PS-5/PS-6: last assistant text, or raise on a reported error.
+
+    Pi reports API failures inside the event stream while still exiting 0,
+    so the stream is the only trustworthy health signal.
+    """
+    texts: list[str] = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        error = message.get("errorMessage")
+        if error or message.get("stopReason") == "error":
+            raise PiInvocationError(error or "pi reported stopReason=error")
+        text = "".join(
+            part.get("text", "")
+            for part in message.get("content", [])
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+        if text:
+            texts.append(text)
+    if not texts:
+        raise PiInvocationError("pi produced no assistant message")
+    return texts[-1]
+
+
+def decode_payload(text: str, return_type: Any) -> Any:
+    """PS-8/PS-9: decode fenced-or-bare JSON into the declared type."""
+    fenced = _FENCE.search(text)
+    candidate = fenced.group(1) if fenced else text.strip()
+    try:
+        raw = json.loads(candidate)
+    except json.JSONDecodeError as exc:
+        raise PiDecodeError(
+            f"expected JSON matching {_type_name(return_type)}, got: {text[:200]!r}"
+        ) from exc
+    try:
+        return _coerce(raw, return_type)
+    except (TypeError, ValueError) as exc:
+        raise PiDecodeError(f"could not build {_type_name(return_type)}: {exc}") from exc
+
+
+def describe_type(return_type: Any) -> str:
+    """Human-and-model readable contract for the declared return type."""
+    if is_dataclass(return_type) and isinstance(return_type, type):
+        hints = get_type_hints(return_type)
+        lines = [f"Return a JSON object of type `{return_type.__name__}` with fields:"]
+        lines += [
+            f"- `{f.name}`: {_type_name(hints.get(f.name, Any))}"
+            for f in fields(return_type)
+        ]
+        return "\n".join(lines)
+    return f"Return a JSON value of type `{_type_name(return_type)}`."
+
+
+def _type_name(annotation: Any) -> str:
+    return getattr(annotation, "__name__", None) or str(annotation)
+
+
+def _json_block(value: Any) -> str:
+    return "```json\n" + json.dumps(value, indent=2, default=_json_default) + "\n```"
+
+
+def _json_default(value: Any) -> Any:
+    if is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    return str(value)
+
+
+def _coerce(value: Any, annotation: Any) -> Any:
+    """Structural coercion of decoded JSON into the declared annotation."""
+    if annotation is Any or annotation is None:
+        return value
+    origin = get_origin(annotation)
+    if origin is tuple:
+        args = get_args(annotation)
+        item_type = args[0] if args else Any
+        return tuple(_coerce(item, item_type) for item in value)
+    if origin is list:
+        args = get_args(annotation)
+        item_type = args[0] if args else Any
+        return [_coerce(item, item_type) for item in value]
+    if is_dataclass(annotation) and isinstance(annotation, type):
+        if not isinstance(value, dict):
+            raise TypeError(f"expected an object for {annotation.__name__}")
+        hints = get_type_hints(annotation)
+        known = {f.name for f in fields(annotation)}
+        kwargs = {
+            key: _coerce(item, hints.get(key, Any))
+            for key, item in value.items()
+            if key in known
+        }
+        return annotation(**kwargs)
+    return value

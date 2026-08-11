@@ -27,5 +27,8 @@
 
 - `GenerativeCall` is the single payload for all inference; `LLMStrategy`
   is the only seam to a model (future Headroom insertion point).
+- Pi invocation (SPEC-0003): prompts travel as files, never argv — a newline
+  in any argv value makes Pi exit silently, and Pi exits 0 on API errors, so
+  trust the JSONL event stream rather than the exit code.
 - Core memory (this file + USER.md) is injected into every generative call
   and hard-capped: MEMORY.md 4000 chars, USER.md 2000 chars.

@@ -1,0 +1,267 @@
+"""Executable form of SPEC-0003 (specs/0003-pi-strategy.md).
+
+Each test names the EARS requirement it encodes (PS-1 .. PS-10). No network
+access and no token spend: the subprocess is replaced by a fake runner
+(PS-10). The error fixture is a real Pi event stream captured from this
+machine during a credit-exhaustion failure.
+
+Bead: septa-6.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from septacore.agents.base import GenerativeCall
+from septacore.agents.triage import TaskPlan
+from septacore.strategies import (
+    PiDecodeError,
+    PiInvocationError,
+    PiStrategy,
+    RunnerResult,
+    decode_payload,
+    extract_assistant_text,
+    resolve_executable,
+)
+
+PLAN_JSON = {
+    "bead_id": "septa-9",
+    "failing_test_path": "tests/test_thing.py",
+    "steps": ["author failing test", "confirm red", "implement", "confirm green"],
+    "rationale": "traces to SPEC-0003",
+}
+
+
+def stream(*events: dict) -> str:
+    return "\n".join(json.dumps(e) for e in events) + "\n"
+
+
+def assistant_event(text: str, stop_reason: str = "stop") -> dict:
+    return {
+        "type": "message_end",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "text", "text": text}],
+            "stopReason": stop_reason,
+        },
+    }
+
+
+SUCCESS_STDOUT = stream(
+    {"type": "session", "version": 3, "id": "abc"},
+    {"type": "agent_start"},
+    {"type": "message_end", "message": {"role": "user", "content": [{"type": "text", "text": "task"}]}},
+    assistant_event("```json\n" + json.dumps(PLAN_JSON) + "\n```"),
+)
+
+# Captured verbatim (trimmed) from Pi 0.65.2: note the process exits 0.
+ERROR_STDOUT = stream(
+    {"type": "agent_start"},
+    {
+        "type": "message_end",
+        "message": {
+            "role": "assistant",
+            "content": [],
+            "stopReason": "error",
+            "errorMessage": '400 {"type":"error","error":{"message":"Your credit balance is too low"}}',
+        },
+    },
+)
+
+
+class FakeRunner:
+    """Records the argv it was handed and replays a canned result (PS-10)."""
+
+    def __init__(self, result: RunnerResult) -> None:
+        self.result = result
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command: Sequence[str]) -> RunnerResult:
+        self.commands.append(list(command))
+        return self.result
+
+
+@pytest.fixture()
+def call() -> GenerativeCall:
+    return GenerativeCall(
+        agent_name="TriageAgent",
+        method_name="plan_task",
+        system_prompt="You are the SeptaCore triage worker.",
+        instruction="Produce a TaskPlan for the given bead.",
+        arguments={"bead": {"id": "septa-9", "title": "a bead"}},
+        state={"repo_root": Path("C:/repo"), "reviewed_bead_ids": []},
+        return_type=TaskPlan,
+        core_memory="## Core memory (MEMORY.md)\n\nIron Rail is law.",
+    )
+
+
+@pytest.fixture()
+def strategy(tmp_path: Path) -> PiStrategy:
+    (tmp_path / "history").mkdir()
+    return PiStrategy(
+        repo_root=tmp_path,
+        runner=FakeRunner(RunnerResult(exit_code=0, stdout=SUCCESS_STDOUT)),
+    )
+
+
+class TestInvocationContract:
+    def test_ps2_required_flags_are_always_present(
+        self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path
+    ) -> None:
+        command = strategy.build_command(
+            call, tmp_path / "history" / "p.md", tmp_path / "history" / "s.md"
+        )
+        for flag in ("--print", "--mode", "json", "--no-tools", "--no-session", "--no-skills"):
+            assert flag in command, f"{flag} is constitutionally required"
+
+    def test_ps4_payload_travels_as_file_reference_never_inline(
+        self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path
+    ) -> None:
+        command = strategy.build_command(
+            call, tmp_path / "history" / "p.md", tmp_path / "history" / "s.md"
+        )
+        assert any(arg.startswith("@") for arg in command), "payload must be an @file"
+        # The instruction text itself must never appear in argv (shell corrupts it).
+        assert not any(call.instruction in arg for arg in command)
+
+    def test_ps3_system_prompt_travels_as_a_file_path(
+        self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path
+    ) -> None:
+        system_path = tmp_path / "history" / "s.md"
+        command = strategy.build_command(call, tmp_path / "history" / "p.md", system_path)
+        value = command[command.index("--system-prompt") + 1]
+        assert Path(value) == system_path.resolve()
+
+    def test_ps12_no_argv_element_may_contain_a_newline(
+        self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path
+    ) -> None:
+        """Pi exits silently (150-byte stream, exit 0) on a newline in argv."""
+        command = strategy.build_command(
+            call, tmp_path / "history" / "p.md", tmp_path / "history" / "s.md"
+        )
+        offenders = [arg for arg in command if "\n" in arg]
+        assert offenders == [], f"newline in argv kills pi: {offenders}"
+
+    def test_ps3_system_prompt_file_written_under_history(
+        self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path
+    ) -> None:
+        path = strategy.write_system_prompt(call)
+        assert path.parent == tmp_path / "history"
+        body = path.read_text(encoding="utf-8")
+        assert "You are the SeptaCore triage worker." in body
+        assert "Iron Rail is law." in body
+
+    def test_ps3_system_prompt_is_docstring_anchored_by_core_memory(
+        self, strategy: PiStrategy, call: GenerativeCall
+    ) -> None:
+        rendered = strategy.render_system_prompt(call)
+        assert "You are the SeptaCore triage worker." in rendered
+        assert "Iron Rail is law." in rendered
+
+    def test_ps3_core_memory_absent_leaves_bare_system_prompt(
+        self, strategy: PiStrategy, call: GenerativeCall
+    ) -> None:
+        from dataclasses import replace
+
+        rendered = strategy.render_system_prompt(replace(call, core_memory=""))
+        assert rendered.strip() == "You are the SeptaCore triage worker."
+
+
+class TestPayload:
+    def test_ps4_payload_written_under_history_with_full_context(
+        self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path
+    ) -> None:
+        path = strategy.write_payload(call)
+        assert path.parent == tmp_path / "history", "artifacts belong in history/"
+        assert path.is_file()
+        body = path.read_text(encoding="utf-8")
+        assert call.instruction in body
+        assert "septa-9" in body, "arguments included"
+        assert "reviewed_bead_ids" in body, "agent state included"
+        assert "failing_test_path" in body, "output contract names the fields"
+        assert "TaskPlan" in body
+
+    def test_ps4_payload_serializes_non_json_state_without_crashing(
+        self, strategy: PiStrategy, call: GenerativeCall
+    ) -> None:
+        body = strategy.render_payload(call)
+        assert "C:/repo" in body or "C:\\\\repo" in body
+
+
+class TestStreamParsing:
+    def test_ps5_extracts_final_assistant_text(self) -> None:
+        text = extract_assistant_text(SUCCESS_STDOUT)
+        assert "septa-9" in text
+
+    def test_ps6_reported_error_raises_despite_exit_zero(self) -> None:
+        with pytest.raises(PiInvocationError, match="credit balance"):
+            extract_assistant_text(ERROR_STDOUT)
+
+    def test_ps5_no_assistant_message_raises(self) -> None:
+        with pytest.raises(PiInvocationError):
+            extract_assistant_text(stream({"type": "agent_start"}))
+
+
+class TestDecoding:
+    def test_ps8_decodes_fenced_json_into_declared_dataclass(self) -> None:
+        plan = decode_payload("```json\n" + json.dumps(PLAN_JSON) + "\n```", TaskPlan)
+        assert isinstance(plan, TaskPlan)
+        assert plan.bead_id == "septa-9"
+        assert plan.steps == tuple(PLAN_JSON["steps"]), "list coerced to declared tuple"
+
+    def test_ps8_decodes_bare_json(self) -> None:
+        assert decode_payload(json.dumps(PLAN_JSON), TaskPlan).rationale == "traces to SPEC-0003"
+
+    def test_ps9_undecodable_payload_names_the_expected_type(self) -> None:
+        with pytest.raises(PiDecodeError, match="TaskPlan"):
+            decode_payload("I could not do that, sorry.", TaskPlan)
+
+    def test_ps9_missing_required_field_rejected(self) -> None:
+        with pytest.raises(PiDecodeError):
+            decode_payload(json.dumps({"bead_id": "septa-9"}), TaskPlan)
+
+
+class TestEndToEnd:
+    def test_ps1_ps10_complete_returns_typed_value_without_network(
+        self, strategy: PiStrategy, call: GenerativeCall
+    ) -> None:
+        result = strategy.complete(call)
+        assert isinstance(result, TaskPlan)
+        assert result.bead_id == "septa-9"
+        runner = strategy.runner
+        assert isinstance(runner, FakeRunner)
+        assert len(runner.commands) == 1, "exactly one Pi invocation per call"
+
+    def test_ps11_unresolvable_executable_raises_invocation_error(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        """Regression: bare `pi` is pi.cmd on Windows and cannot be launched
+        by name, which surfaced as a raw FileNotFoundError."""
+        (tmp_path / "history").mkdir()
+        strategy = PiStrategy(
+            repo_root=tmp_path, executable="septacore-nonexistent-binary"
+        )
+        with pytest.raises(PiInvocationError, match="septacore-nonexistent-binary"):
+            strategy.complete(call)
+
+    def test_ps11_resolves_executable_through_path(self, tmp_path: Path) -> None:
+        resolved = resolve_executable(sys.executable)
+        assert Path(resolved).is_file(), "an absolute path passes through"
+        with pytest.raises(PiInvocationError, match="not-on-path-anywhere"):
+            resolve_executable("not-on-path-anywhere")
+
+    def test_ps7_nonzero_exit_raises_with_stderr(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        (tmp_path / "history").mkdir()
+        strategy = PiStrategy(
+            repo_root=tmp_path,
+            runner=FakeRunner(RunnerResult(exit_code=127, stdout="", stderr="pi: not found")),
+        )
+        with pytest.raises(PiInvocationError, match="not found"):
+            strategy.complete(call)
