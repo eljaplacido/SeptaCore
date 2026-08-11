@@ -18,9 +18,9 @@ something specific:
 | Stage | Failure means |
 | :--- | :--- |
 | `lint (ruff)` | Style or a real defect ruff can see statically. |
-| `core memory caps` | `MEMORY.md`/`USER.md` exceeded their cap. Cut content; do not raise the cap without an ADR. |
+| `core memory caps` | A manifest is **missing**, or exceeded its cap. Restore a missing manifest — an absent anchor is not an empty one (CM-7). Cut an oversized one; do not raise the cap without an ADR. |
 | `repo map freshness` | Modules or specs changed. Run `python -m septacore.repomap --write`. |
-| `spec traceability` | A requirement has no test. Write the test — never delete the requirement. |
+| `spec traceability` | `N/M requirements verified` — a requirement has no test. Write the test; never delete the requirement. `unparseable test file: <name>` — that file is malformed (TR-7); fix the file. The spec is not at fault, and no count is printed. |
 | `unit tests` | Behavior regressed, or a red state is being correctly reported. |
 
 ## Review checklist

@@ -34,8 +34,9 @@ and the word "TDD" occurs in both docstrings.
 A specification written by reading the implementation would faithfully
 encode those defects. These requirements are therefore derived from
 Article II and from what a caller must be able to rely on — not from the
-current code — and where the two disagree, the code is wrong. **KN-6 is such
-a disagreement and is a defect this specification creates.**
+current code — and where the two disagree, the code is wrong. **KN-6 was
+such a disagreement: the one defect this specification exposed, closed in
+the same landing.**
 
 ## Requirements (EARS)
 
@@ -68,12 +69,15 @@ a disagreement and is a defect this specification creates.**
   is bound, then the kernel shall raise `MissingStrategyError` **before any
   prompt is compiled**.
 
-  Today it compiles first. Because compilation calls `CoreMemory.render()`,
-  an agent with no strategy and an oversized `MEMORY.md` reports a core
-  memory overflow instead of the missing strategy, and prompt-compilation
-  work is performed for a call that cannot proceed. The diagnostic names the
-  wrong fault, which is the failure mode Article VIII's halt-on-Disorder
-  rule exists to prevent.
+  The kernel compiled first at the time of writing. Because compilation
+  calls `CoreMemory.render()`, an agent with no strategy and an oversized
+  `MEMORY.md` reported a core memory overflow instead of the missing
+  strategy, and prompt-compilation work was performed for a call that could
+  not proceed. The diagnostic named the wrong fault, which is the failure
+  mode Article VIII's halt-on-Disorder rule exists to prevent. Closed by
+  septa-20/septa-31 in commit `b3af1af`, the same landing that added this
+  specification; pinned by
+  `test_kn6_missing_strategy_is_raised_before_the_prompt_is_compiled`.
 - **KN-7 (Ubiquitous):** A bound strategy shall be used regardless of its
   truthiness. Only an absent strategy is an error, so a strategy object that
   defines `__bool__` or `__len__` falsily is still invoked.
