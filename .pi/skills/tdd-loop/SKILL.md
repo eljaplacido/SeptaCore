@@ -32,8 +32,11 @@ build/implement/fix intent. It may never be skipped or reordered.
 
 ## Postconditions
 
-- Update the bead status in `.beads/issues.jsonl`; log any discovered
-  follow-up work as new beads with a `provenance` tag.
+- Close the bead with `python -m septacore.beads close <id>`; never edit
+  `.beads/issues.jsonl` by hand. Log discovered follow-up work with
+  `python -m septacore.beads create --provenance <parent-id> ...`.
+- If the change added, removed, or renamed a module or spec, regenerate the
+  repository map: `python -m septacore.repomap --write`.
 - Report the actual check output (never claim green without running it).
 
 ## Forbidden

@@ -25,12 +25,13 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Protocol, TypeVar, get_type_hints
 
 from septacore.memory import CoreMemory
+from septacore.repomap import RepoMap
 
 _GENERATIVE_ATTR = "__septacore_generative__"
 
 # Runtime wiring fields: injected collaborators, not operational state.
 # Excluded from state snapshots (AGENTS.md, Article II rule 1).
-_WIRING_FIELDS = frozenset({"strategy", "core_memory"})
+_WIRING_FIELDS = frozenset({"strategy", "core_memory", "repo_map"})
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -58,6 +59,8 @@ class GenerativeCall:
     return_type: Any
     # CM-6: rendered bounded core memory block; empty when none is bound.
     core_memory: str = ""
+    # RM-8: rendered repository map, so the agent plans against real paths.
+    repo_map: str = ""
 
 
 class LLMStrategy(Protocol):
@@ -124,6 +127,7 @@ class SeptaAgent:
 
     strategy: LLMStrategy | None = field(default=None, repr=False)
     core_memory: CoreMemory | None = field(default=None, repr=False)
+    repo_map: RepoMap | None = field(default=None, repr=False)
 
     def snapshot_state(self) -> dict[str, Any]:
         """Deterministic tool: serializable snapshot of all typed state
@@ -157,4 +161,5 @@ class SeptaAgent:
             state=self.snapshot_state(),
             return_type=return_type,
             core_memory=self.core_memory.render() if self.core_memory else "",
+            repo_map=self.repo_map.render() if self.repo_map else "",
         )

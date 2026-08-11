@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,19 @@ class TestInvocationContract:
         assert any(arg.startswith("@") for arg in command), "payload must be an @file"
         # The instruction text itself must never appear in argv (shell corrupts it).
         assert not any(call.instruction in arg for arg in command)
+
+    def test_ps13_repo_map_is_appended_to_the_system_prompt(
+        self, strategy: PiStrategy, call: GenerativeCall
+    ) -> None:
+        mapped = replace(call, repo_map="## Modules\n- `strategies` - Pi adapter")
+        rendered = strategy.render_system_prompt(mapped)
+        assert "`strategies` - Pi adapter" in rendered
+        assert rendered.startswith(call.system_prompt)
+
+    def test_ps13_absent_repo_map_adds_nothing(
+        self, strategy: PiStrategy, call: GenerativeCall
+    ) -> None:
+        assert "## Modules" not in strategy.render_system_prompt(call)
 
     def test_ps3_system_prompt_travels_as_a_file_path(
         self, strategy: PiStrategy, call: GenerativeCall, tmp_path: Path

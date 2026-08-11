@@ -53,6 +53,10 @@ mutating a prompt that must derive solely from docstrings.
   path.
 - **PS-12 (Ubiquitous):** No element of the constructed argv shall contain a
   newline character, because Pi exits silently when one does.
+- **PS-13 (Ubiquitous):** The rendered repository map (SPEC-0006, RM-8)
+  shall be appended to the system prompt when present, so the model plans
+  against real module paths. It is anchoring context of the same kind as
+  core memory and belongs in the same block.
 - **PS-4 (Ubiquitous):** The task payload (instruction, arguments, state,
   and output contract) shall be written to a file under `history/` and
   referenced as an `@file` argument, never passed inline as an argv message.

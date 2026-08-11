@@ -99,7 +99,29 @@ Every code change must be traceable to a spec and a bead.
   an applicable skill exists and follow it. A skill never authorizes
   bypassing Article I.
 
-## Article VII — Engineering Heuristics
+## Article VII — Version Control and Delivery
+
+- **Trunk-based.** `master` is always deployable and always green. Work
+  happens on short-lived branches named `<type>/<bead-id>-<slug>`, merged
+  within a day.
+- **Micro-pull-requests.** Keep a PR under roughly 400 changed lines. If a
+  change cannot fit, state why in the PR body rather than silently
+  exceeding it — review quality, human and agent, degrades sharply beyond
+  that point.
+- **Squash merges only,** so the history an agent reads is one semantic
+  commit per change rather than a trail of trial and error.
+- **Conventional Commit subjects** (`feat:`, `fix:`, `docs:`, `refactor:`,
+  `test:`, `chore:`), with the body stating the Article III trail and the
+  Iron Rail evidence.
+- **CI runs the identical gate** the operator runs locally
+  (`python scripts/check.py`). A gate that differs between local and CI is
+  a defect in the gate.
+- **Known gap, honestly stated.** GitHub branch protection is unavailable
+  on this private repository under the free plan, so "no direct pushes to
+  `master`" is currently discipline, not enforcement. See ADR-0003. Do not
+  describe it as enforced.
+
+## Article VIII — Engineering Heuristics
 
 - Prefer the simplest mechanism that satisfies the spec; complexity requires
   an ADR.

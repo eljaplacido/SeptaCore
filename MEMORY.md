@@ -7,8 +7,12 @@
   (ADR-0002).
 - Execution shell: Pi terminal agent; project skills in `.pi/skills/`.
   Shell is swappable — all intelligence lives in repository files.
-- Verification gate: `python scripts/check.py` (ruff, pytest, core-memory
-  caps). Same gate locally and in CI; no CI-only logic.
+- Verification gate: `python scripts/check.py` — ruff, core-memory caps,
+  repo-map freshness, spec traceability, pytest. Same gate locally and in
+  CI; no CI-only logic.
+- `llms.txt` is the generated repository map (SPEC-0006): read it to learn
+  real module names. Regenerate with `python -m septacore.repomap --write`
+  after adding or renaming a module or spec, or the gate fails.
 
 ## Non-negotiable rules (full text in AGENTS.md)
 
@@ -20,6 +24,10 @@
 - Spec-first ordering: specs/ + ADR first, `.beads/issues.jsonl` second,
   code third. Every change traces to a spec and a bead.
 - Planning artifacts go to `history/`, never the repository root.
+- Every EARS id in `specs/` must be referenced by a test (SPEC-0007), so do
+  not commit a specification you are not about to implement.
+- Trunk-based: short-lived branches, micro-PRs, squash merges, Conventional
+  Commit subjects (Article VII).
 - Beads: use `python -m septacore.beads list|ready|create|close` (provenance
   mandatory). Priorities: 0 critical .. 4 backlog.
 

@@ -20,6 +20,7 @@ from pathlib import Path
 from septacore.agents.triage import TriageAgent
 from septacore.beads import Bead
 from septacore.memory import CoreMemory
+from septacore.repomap import RepoMap
 from septacore.strategies import (
     MissingCredentialError,
     PiInvocationError,
@@ -42,6 +43,7 @@ def main() -> int:
         repo_root=REPO_ROOT,
         strategy=strategy,
         core_memory=CoreMemory(root=REPO_ROOT),
+        repo_map=RepoMap(root=REPO_ROOT),
     )
 
     ready = agent.ready_issues()
