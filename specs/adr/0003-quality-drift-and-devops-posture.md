@@ -59,7 +59,7 @@ no sampling window, and no false-positive budget.
 | :--- | :--- | :--- |
 | Mutation testing on the diff | 3 | The traceability gate passes while a real defect still ships — i.e. assertions exist but are weak. Until then it buys little and costs minutes per run. |
 | Headroom compression + CCR + TOIN | 2/3 | Measured token pressure: a generative call truncated, or cost per bead exceeding its value. TOIN activates *with* compression, never before. |
-| Cynefin epistemic routing (Plane 4) | 2 | More than one agent class with materially different cost/capability needs. Today one agent, one model, chosen by SPEC-0005 configuration. |
+| ~~Cynefin epistemic routing (Plane 4)~~ | — | **Superseded by ADR-0005: REJECTED ON EVIDENCE, not deferred.** The operator built and measured this mechanism twice before SeptaCore existed: 61.2% micro accuracy against a 44.9% baseline, Complex recall 11.8%, Chaotic 0%, 3,672ms latency. The blueprint's 89.5% claim is contradicted by that data. |
 | KL-divergence routing/memory drift | 4 | Requires a router and an episodic ledger to produce distributions. Strictly downstream of the two rows above. |
 | Guardian gateway (OPA), sandboxing | 3 | Shared ownership, untrusted contributors, or agents with network write access. |
 | TLA+ / PlusCal protocol verification | 4 | Concurrent multi-agent handoff. A single sequential agent has no interleavings to check. |

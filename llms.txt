@@ -38,6 +38,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - ADR-0002 - Plane Activation Map Across Maturity Levels
 - ADR-0003 - Quality-Drift Detection and DevOps Posture
 - ADR-0004 - Per-Plane Language Contract
+- ADR-0005 - Promotion Decisions from Already-Measured Evidence
 
 ## Conventions
 
