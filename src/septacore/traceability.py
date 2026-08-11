@@ -13,12 +13,41 @@ Gate entry point::
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 # TR-1: a declaration looks like `- **RM-3 (Ubiquitous):** ...`
 DECLARATION = re.compile(r"^- \*\*(?P<id>[A-Z]{2,4}-\d+)\s*\(", re.MULTILINE)
+
+
+class UnparseableTestError(RuntimeError):
+    """A test module could not be parsed, so its claims are unknown (TR-7)."""
+
+
+def _claims_in(tree: ast.Module) -> list[str]:
+    """TR-2: names and docstrings of test classes and test functions.
+
+    Deliberately excludes module docstrings, module constants and string
+    literals: naming a requirement in a test's name or docstring is a claim
+    of coverage, whereas incidental text is not.
+    """
+    claims: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            if not node.name.startswith("Test"):
+                continue
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not node.name.startswith("test"):
+                continue
+        else:
+            continue
+        claims.append(node.name)
+        docstring = ast.get_docstring(node)
+        if docstring:
+            claims.append(docstring)
+    return claims
 
 
 @dataclass(frozen=True)
@@ -36,23 +65,32 @@ class Traceability:
                 declared.setdefault(match.group("id"), document)
         return declared
 
+    def coverage_claims(self) -> list[str]:
+        """TR-2/TR-6/TR-7: the text that may legitimately claim coverage.
+
+        Test function names and docstrings, plus the names and docstrings of
+        the test classes enclosing them. Module-level prose is excluded.
+        """
+        claims: list[str] = []
+        for source in sorted((self.root / "tests").rglob("*.py")):
+            text = source.read_text(encoding="utf-8")
+            try:
+                tree = ast.parse(text, filename=str(source))
+            except SyntaxError as exc:
+                raise UnparseableTestError(f"{source.name}: {exc.msg}") from exc
+            claims.extend(_claims_in(tree))
+        return claims
+
     def referenced(self) -> set[str]:
-        """TR-2: identifiers mentioned anywhere under tests/."""
+        """TR-2: identifiers claimed by a test's name or docstring."""
         declared = self.requirements()
         if not declared:
             return set()
-        matchers = {
-            identifier: re.compile(_reference_pattern(identifier), re.IGNORECASE)
-            for identifier in declared
-        }
-        corpus = "\n".join(
-            source.read_text(encoding="utf-8")
-            for source in sorted((self.root / "tests").rglob("*.py"))
-        )
+        corpus = "\n".join(self.coverage_claims())
         return {
             identifier
-            for identifier, matcher in matchers.items()
-            if matcher.search(corpus)
+            for identifier in declared
+            if re.search(_reference_pattern(identifier), corpus, re.IGNORECASE)
         }
 
     def unreferenced(self) -> dict[str, Path]:
@@ -88,7 +126,13 @@ def main(argv: list[str] | None = None) -> int:
 
     traceability = Traceability(root=Path(args.root).resolve())
     total = len(traceability.requirements())
-    orphans = traceability.unreferenced()
+    try:
+        orphans = traceability.unreferenced()
+    except UnparseableTestError as exc:
+        # TR-7: a file that does not parse contributes no claims, which would
+        # otherwise surface as a spurious traceability failure elsewhere.
+        print(f"[traceability] RED - unparseable test file: {exc}")
+        return 1
     covered = total - len(orphans)
 
     if orphans:

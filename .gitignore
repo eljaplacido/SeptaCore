@@ -31,3 +31,17 @@ Thumbs.db
 # Exported agent session transcripts. These are machine-generated planning
 # artifacts: Article IV puts them in history/, never the operational root.
 cursor_*.md
+
+# Credential material. Article V forbids committing secrets, and this
+# repository is PUBLIC -- a key committed here is disclosed the instant it is
+# pushed and must be treated as burned. These patterns are a backstop, not a
+# location: credentials belong in the environment or outside the repository,
+# never in a file inside it.
+*api*key*
+*apikey*
+*.key
+*.pem
+.env
+.env.*
+secrets.*
+opencodegoapi.md

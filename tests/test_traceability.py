@@ -42,12 +42,61 @@ class TestExtraction:
     def test_tr1_prose_mentions_are_not_declarations(self, sandbox: Path) -> None:
         assert "YY-1" not in Traceability(root=sandbox).requirements()
 
-    def test_tr2_a_mention_anywhere_in_tests_counts(self, sandbox: Path) -> None:
+    def test_tr2_a_test_docstring_naming_the_id_counts(self, sandbox: Path) -> None:
         (sandbox / "tests" / "test_x.py").write_text(
-            '"""Covers XX-1."""\n# and XX-2\n', encoding="utf-8"
+            'def test_thing():\n    """Covers XX-1."""\n', encoding="utf-8"
         )
-        referenced = Traceability(root=sandbox).referenced()
-        assert {"XX-1", "XX-2"} <= referenced
+        assert "XX-1" in Traceability(root=sandbox).referenced()
+
+    def test_tr2_an_enclosing_test_class_may_carry_the_claim(
+        self, sandbox: Path
+    ) -> None:
+        (sandbox / "tests" / "test_x.py").write_text(
+            'class TestGroup:\n'
+            '    """Covers XX-1."""\n\n'
+            '    def test_thing(self):\n'
+            '        pass\n',
+            encoding="utf-8",
+        )
+        assert "XX-1" in Traceability(root=sandbox).referenced()
+
+    def test_tr6_a_module_docstring_range_does_not_claim_coverage(
+        self, sandbox: Path
+    ) -> None:
+        """The measured defect: a requirement was reported verified with no
+        test at all, because its identifier fell inside a prose range in a
+        module docstring. The real identifier is deliberately not written
+        here -- naming it in this docstring would claim coverage of it, which
+        is the very confusion under test."""
+        (sandbox / "tests" / "test_x.py").write_text(
+            '"""Each test names the requirement it encodes (XX-1 .. XX-10)."""\n\n'
+            "def test_unrelated():\n    pass\n",
+            encoding="utf-8",
+        )
+        orphans = Traceability(root=sandbox).unreferenced()
+        assert "XX-1" in orphans
+        assert "XX-10" in orphans
+
+    def test_tr6_fixture_data_does_not_claim_coverage(self, sandbox: Path) -> None:
+        """A string literal is data, not a claim; a comment is a note, not one."""
+        (sandbox / "tests" / "test_x.py").write_text(
+            'FIXTURE = "- **XX-1 (Ubiquitous):** text"\n'
+            "# XX-2 is handled elsewhere\n\n"
+            "def test_unrelated():\n    pass\n",
+            encoding="utf-8",
+        )
+        orphans = Traceability(root=sandbox).unreferenced()
+        assert "XX-1" in orphans
+        assert "XX-2" in orphans
+
+    def test_tr7_an_unparseable_test_file_fails_the_gate(
+        self, sandbox: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (sandbox / "tests" / "test_broken.py").write_text(
+            "def test_(:\n", encoding="utf-8"
+        )
+        assert main(["--root", str(sandbox)]) == 1
+        assert "test_broken.py" in capsys.readouterr().out
 
     def test_tr2_conventional_test_name_form_counts_as_a_reference(
         self, sandbox: Path
@@ -76,7 +125,9 @@ class TestGate:
     def test_tr3_orphans_fail_the_gate_and_are_listed(
         self, sandbox: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        (sandbox / "tests" / "test_x.py").write_text("# XX-1 XX-10\n", encoding="utf-8")
+        (sandbox / "tests" / "test_x.py").write_text(
+            "def test_xx1(): pass\ndef test_xx10(): pass\n", encoding="utf-8"
+        )
         assert main(["--root", str(sandbox)]) == 1
         output = capsys.readouterr().out
         assert "XX-2" in output
@@ -84,7 +135,8 @@ class TestGate:
 
     def test_tr3_full_coverage_passes(self, sandbox: Path) -> None:
         (sandbox / "tests" / "test_x.py").write_text(
-            "# XX-1 XX-2 XX-10\n", encoding="utf-8"
+            "def test_xx1(): pass\ndef test_xx2(): pass\ndef test_xx10(): pass\n",
+            encoding="utf-8",
         )
         assert main(["--root", str(sandbox)]) == 0
 
@@ -92,7 +144,8 @@ class TestGate:
         self, sandbox: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         (sandbox / "tests" / "test_x.py").write_text(
-            "# XX-1 XX-2 XX-10\n", encoding="utf-8"
+            "def test_xx1(): pass\ndef test_xx2(): pass\ndef test_xx10(): pass\n",
+            encoding="utf-8",
         )
         main(["--root", str(sandbox)])
         assert "3/3" in capsys.readouterr().out
