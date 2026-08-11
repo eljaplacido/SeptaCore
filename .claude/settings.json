@@ -1,0 +1,87 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" SessionStart"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" SessionEnd"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" UserPromptSubmit"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" PreToolUse"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" PostToolUse"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" PostToolUseFailure"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" PreCompact"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Users\\35845\\SeptaCore\\.claude\\hooks\\cockpit-hook.cmd\" Stop"
+          }
+        ]
+      }
+    ]
+  }
+}

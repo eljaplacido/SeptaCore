@@ -19,6 +19,7 @@ advisory or ratchet step regressed.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -162,16 +163,20 @@ def load_steps(root: Path) -> list[Step]:
 
 
 def census(root: Path) -> dict[str, int]:
-    """DG-9: source languages present, so an ungoverned one is visible."""
+    """DG-9: source languages present, so an ungoverned one is visible.
+
+    Prunes ignored directories during the walk rather than filtering after.
+    `rglob` descends into `.venv` and `node_modules` and then discards them,
+    which measured 461ms to count 28 files here and would walk six figures of
+    files on a repository with vendored dependencies -- on every gate run.
+    """
     counts: dict[str, int] = {}
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        if any(part in IGNORED_DIRS for part in path.parts):
-            continue
-        language = CENSUS_LANGUAGES.get(path.suffix.lower())
-        if language:
-            counts[language] = counts.get(language, 0) + 1
+    for _, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+        for filename in filenames:
+            language = CENSUS_LANGUAGES.get(Path(filename).suffix.lower())
+            if language:
+                counts[language] = counts.get(language, 0) + 1
     return dict(sorted(counts.items(), key=lambda item: -item[1]))
 
 

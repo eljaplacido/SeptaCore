@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" session.started"
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" session.ended"
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" prompt.submitted"
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.started"
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.completed"
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.failed"
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.started"
+      }
+    ],
+    "afterShellExecution": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.completed"
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.started"
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" tool.completed"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" file.changed"
+      }
+    ],
+    "preCompact": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" context.compacted"
+      }
+    ],
+    "stop": [
+      {
+        "command": "\"C:\\Users\\35845\\SeptaCore\\.cursor\\hooks\\cockpit-hook.cmd\" agent.response.completed"
+      }
+    ]
+  }
+}
