@@ -7,6 +7,19 @@ on:
     branches: [master]
   pull_request:
 
+# Least privilege (ADR-0003): the gate only ever reads the tree. Without this
+# block the workflow inherits the repository default token scope, which is
+# broader than anything scripts/check.py needs. Any future job that must write
+# (release notes, safe-outputs) declares its own narrower scope locally.
+permissions:
+  contents: read
+
+# Supersede in-flight runs for the same ref: an agent pushing a correction
+# 30 seconds later should not leave a stale red or burn duplicate minutes.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

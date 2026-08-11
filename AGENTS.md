@@ -116,10 +116,18 @@ Every code change must be traceable to a spec and a bead.
 - **CI runs the identical gate** the operator runs locally
   (`python scripts/check.py`). A gate that differs between local and CI is
   a defect in the gate.
-- **Known gap, honestly stated.** GitHub branch protection is unavailable
-  on this private repository under the free plan, so "no direct pushes to
-  `master`" is currently discipline, not enforcement. See ADR-0003. Do not
-  describe it as enforced.
+- **Enforced at the platform level.** The repository is public and `master`
+  is protected: pull requests are mandatory (direct pushes are rejected),
+  both matrix legs of the `check` workflow are required and must be
+  up to date with `master`, history must stay linear, force pushes and
+  branch deletion are refused, and `enforce_admins` is on so the rules bind
+  the repository owner too. Squash-only merging and branch auto-deletion are
+  repository settings, not conventions. See ADR-0003.
+- **The one residual gap.** Required approvals are set to zero, because a
+  solo operator cannot approve their own pull request. A PR is therefore
+  mandatory and must be green, but a second pair of eyes is not yet
+  compelled. Raise this to 1 the moment a second contributor exists; until
+  then do not describe review as enforced.
 
 ## Article VIII — Engineering Heuristics
 
