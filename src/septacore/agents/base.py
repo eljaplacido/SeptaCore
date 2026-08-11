@@ -24,7 +24,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from typing import Any, Protocol, TypeVar, get_type_hints
 
+from septacore.memory import CoreMemory
+
 _GENERATIVE_ATTR = "__septacore_generative__"
+
+# Runtime wiring fields: injected collaborators, not operational state.
+# Excluded from state snapshots (AGENTS.md, Article II rule 1).
+_WIRING_FIELDS = frozenset({"strategy", "core_memory"})
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -50,6 +56,8 @@ class GenerativeCall:
     arguments: dict[str, Any]
     state: dict[str, Any]
     return_type: Any
+    # CM-6: rendered bounded core memory block; empty when none is bound.
+    core_memory: str = ""
 
 
 class LLMStrategy(Protocol):
@@ -115,14 +123,15 @@ class SeptaAgent:
     """
 
     strategy: LLMStrategy | None = field(default=None, repr=False)
+    core_memory: CoreMemory | None = field(default=None, repr=False)
 
     def snapshot_state(self) -> dict[str, Any]:
         """Deterministic tool: serializable snapshot of all typed state
-        fields (the strategy seam is runtime wiring, not state)."""
+        fields (strategy and core memory are runtime wiring, not state)."""
         return {
             f.name: getattr(self, f.name)
             for f in fields(self)
-            if f.name != "strategy"
+            if f.name not in _WIRING_FIELDS
         }
 
     def generative_methods(self) -> list[str]:
@@ -147,4 +156,5 @@ class SeptaAgent:
             arguments=arguments,
             state=self.snapshot_state(),
             return_type=return_type,
+            core_memory=self.core_memory.render() if self.core_memory else "",
         )

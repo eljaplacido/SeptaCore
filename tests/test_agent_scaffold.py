@@ -24,6 +24,7 @@ from septacore.agents import (
 )
 from septacore.agents.base import SeptaAgent, is_generative
 from septacore.beads import Bead
+from septacore.memory import CoreMemory
 
 
 @pytest.fixture()
@@ -117,6 +118,24 @@ class TestGenerativeKernel:
         assert call.state["repo_root"] == repo
         # ...and the output contract is the return annotation.
         assert call.return_type is TaskPlan
+
+    def test_cm6_core_memory_travels_with_every_generative_call(
+        self, repo: Path
+    ) -> None:
+        (repo / "MEMORY.md").write_text("Iron Rail is law.", encoding="utf-8")
+        strategy = StubStrategy(canned=None)
+        bead = Bead(id="t-2", type="bug", title="critical")
+
+        anchored = TriageAgent(
+            repo_root=repo, strategy=strategy, core_memory=CoreMemory(root=repo)
+        )
+        anchored.plan_task(bead)
+        assert "Iron Rail is law." in strategy.calls[0].core_memory
+        assert "core_memory" not in anchored.snapshot_state(), "wiring, not state"
+
+        unanchored = TriageAgent(repo_root=repo, strategy=strategy)
+        unanchored.plan_task(bead)
+        assert strategy.calls[1].core_memory == ""
 
     def test_generative_methods_require_docstrings(self) -> None:
         with pytest.raises(TypeError, match="docstring"):
