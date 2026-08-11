@@ -48,8 +48,10 @@ something specific:
   specification is the arbiter: change `specs/` first, then the test, and
   say so explicitly in the report.
 - If the failure is unrelated to current work, log it with
-  `python -m septacore.beads create --priority 0 --provenance <parent>`
-  rather than fixing it in-band (Article IV).
+  `python -m septacore.beads create --type bug --priority 0
+  --provenance <parent> --title "..."` rather than fixing it in-band
+  (Article IV). `--type`, `--provenance` and `--title` are all required;
+  the command fails without them.
 
 ## Forbidden
 

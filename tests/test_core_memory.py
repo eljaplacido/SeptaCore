@@ -1,7 +1,7 @@
 """Executable form of SPEC-0002 (specs/0002-core-memory.md).
 
-Each test names the EARS requirement it encodes (CM-1 .. CM-6).
-Bead: septa-5.
+Each test names the EARS requirement it encodes.
+Beads: septa-5 (CM-1..CM-6), septa-25 (CM-7).
 """
 
 from __future__ import annotations
@@ -88,4 +88,38 @@ class TestGateEntryPoint:
     ) -> None:
         (root / "MEMORY.md").write_text("x" * 4001, encoding="utf-8")
         monkeypatch.chdir(root)
+        assert main() != 0
+
+    def test_cm5_main_red_on_user_manifest_violation(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The USER.md limb of the cap check, which no test exercised."""
+        (root / "USER.md").write_text("x" * 2001, encoding="utf-8")
+        monkeypatch.chdir(root)
+        assert main() != 0
+
+
+class TestManifestFloor:
+    """CM-7: an absent anchor must be as loud as an oversized one."""
+
+    def test_cm7_missing_lists_absent_manifests(self, root: Path) -> None:
+        assert CoreMemory(root=root).missing() == []
+        (root / "USER.md").unlink()
+        assert CoreMemory(root=root).missing() == ["USER.md"]
+        (root / "MEMORY.md").unlink()
+        assert CoreMemory(root=root).missing() == ["MEMORY.md", "USER.md"]
+
+    def test_cm7_main_red_when_a_manifest_is_missing(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (root / "USER.md").unlink()
+        monkeypatch.chdir(root)
+        assert main() != 0
+        assert "USER.md" in capsys.readouterr().out
+
+    def test_cm7_main_red_on_an_empty_repository_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The measured hole: no manifests at all used to report GREEN."""
+        monkeypatch.chdir(tmp_path)
         assert main() != 0

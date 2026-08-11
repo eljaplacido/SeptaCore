@@ -40,3 +40,14 @@ Both optional; a missing manifest contributes nothing (no error).
 - **CM-6 (Event-driven):** When an agent with bound core memory compiles a
   generative call, the `GenerativeCall` shall carry the rendered core memory
   block; agents without bound core memory shall carry an empty block.
+- **CM-7 (Unwanted):** If a manifest named in the caps table is absent from
+  the repository root, then the gate entry point shall fail and name the
+  missing file.
+
+  CM-3's tolerance of an absent manifest is a property of the *library* — an
+  agent may legitimately bind partial memory, and tests construct empty
+  roots. For the *repository*, an absent anchor is indistinguishable from an
+  empty one: a gate enforcing only a ceiling reports GREEN for a harness
+  whose always-on context has silently vanished. Measured, not hypothetical
+  — running the gate in a directory with no manifests printed
+  `[core-memory] GREEN - manifests within caps` and exited 0.

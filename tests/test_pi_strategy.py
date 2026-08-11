@@ -57,7 +57,8 @@ def assistant_event(text: str, stop_reason: str = "stop") -> dict:
 SUCCESS_STDOUT = stream(
     {"type": "session", "version": 3, "id": "abc"},
     {"type": "agent_start"},
-    {"type": "message_end", "message": {"role": "user", "content": [{"type": "text", "text": "task"}]}},
+    {"type": "message_end",
+     "message": {"role": "user", "content": [{"type": "text", "text": "task"}]}},
     assistant_event("```json\n" + json.dumps(PLAN_JSON) + "\n```"),
 )
 
@@ -70,7 +71,10 @@ ERROR_STDOUT = stream(
             "role": "assistant",
             "content": [],
             "stopReason": "error",
-            "errorMessage": '400 {"type":"error","error":{"message":"Your credit balance is too low"}}',
+            "errorMessage": (
+                '400 {"type":"error","error":'
+                '{"message":"Your credit balance is too low"}}'
+            ),
         },
     },
 )

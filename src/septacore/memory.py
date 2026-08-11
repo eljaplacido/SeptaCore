@@ -37,6 +37,10 @@ class CoreMemory:
                 contents[name] = path.read_text(encoding="utf-8")
         return contents
 
+    def missing(self) -> list[str]:
+        """CM-7: declared manifests that do not exist at the root."""
+        return [name for name in sorted(self.caps) if not (self.root / name).is_file()]
+
     def validate(self) -> list[str]:
         """CM-4: human-readable violations (file, actual size, cap)."""
         return [
@@ -61,13 +65,20 @@ class CoreMemory:
 
 
 def main() -> int:
-    """CM-5: gate entry point. Exit 0 if manifests are within caps."""
-    violations = CoreMemory(root=Path.cwd()).validate()
-    for violation in violations:
-        print(f"[core-memory] RED - {violation}")
-    if not violations:
+    """CM-5/CM-7: gate entry point. Exit 0 only if every manifest exists and
+    is within its cap. The floor matters as much as the ceiling: an absent
+    anchor is indistinguishable from an empty one at the prompt."""
+    memory = CoreMemory(root=Path.cwd())
+    problems = [
+        f"{name} is missing; the always-on anchor cannot silently vanish"
+        for name in memory.missing()
+    ]
+    problems += memory.validate()
+    for problem in problems:
+        print(f"[core-memory] RED - {problem}")
+    if not problems:
         print("[core-memory] GREEN - manifests within caps")
-    return 1 if violations else 0
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":

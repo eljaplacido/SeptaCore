@@ -30,6 +30,17 @@ line-length = 100
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# PIE790 flags "unnecessary" `...` bodies, but the ellipsis body is the
-# NOOA generative-method marker mandated by AGENTS.md Article II.
+# Select explicitly (septa-26). Ruff's default set is E4/E7/E9 + F, which
+# excludes E501 -- so the line-length above was configured but enforced by
+# nothing, and a 306-character line passed the gate. Never inherit a default
+# for a rule the project states as policy.
+#   E  pycodestyle errors, including E501 line-too-long
+#   F  pyflakes: undefined names, unused imports
+#   I  import sorting
+#   B  flake8-bugbear: mutable defaults, silent except, loop-variable capture
+#   UP pyupgrade: keeps syntax current with requires-python
+select = ["E", "F", "I", "B", "UP"]
+# PIE790 flags "unnecessary" `...` bodies, but the ellipsis body is the NOOA
+# generative-method marker mandated by AGENTS.md Article II. PIE is not in
+# the select list above; this stays so the exemption survives selecting it.
 ignore = ["PIE790"]

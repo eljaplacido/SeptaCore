@@ -21,7 +21,8 @@ FIXTURE_ISSUES = [
     {"id": "septa-2", "type": "bug", "priority": 0, "status": "ready",
      "title": "critical thing", "deps": [], "provenance": "bootstrap", "created": "2026-08-11"},
     {"id": "septa-3", "type": "task", "priority": 1, "status": "ready",
-     "title": "blocked thing", "deps": ["septa-2"], "provenance": "bootstrap", "created": "2026-08-11"},
+     "title": "blocked thing", "deps": ["septa-2"], "provenance": "bootstrap",
+     "created": "2026-08-11"},
 ]
 
 

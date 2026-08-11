@@ -36,7 +36,7 @@ and reference the requirement that is already specified.
    bearing: the traceability gate (SPEC-0007) parses exactly this shape.
 4. **Write the motivation from evidence.** Cite the bead, the failure, or
    the operator request that caused this. A requirement with no traceable
-   cause is speculative infrastructure, which Article VII forbids.
+   cause is speculative infrastructure, which Article VIII forbids.
 5. **Open beads.** `python -m septacore.beads create --type feature
    --priority 1 --provenance <cause> --title "..."`.
 

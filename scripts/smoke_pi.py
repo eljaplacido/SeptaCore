@@ -30,15 +30,22 @@ from septacore.strategies import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+def build_strategy(provider: str | None, model: str | None) -> PiStrategy:
+    """MC-7: the smoke script resolves configuration like any other caller.
+
+    Extracted so the resolution path is testable without reaching a model;
+    `main()` is a live network call and can never run inside the gate.
+    """
+    return PiStrategy(repo_root=REPO_ROOT, provider=provider, model=model)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", default=None)
     parser.add_argument("--model", default=None)
     args = parser.parse_args()
 
-    strategy = PiStrategy(
-        repo_root=REPO_ROOT, provider=args.provider, model=args.model
-    )
+    strategy = build_strategy(args.provider, args.model)
     agent = TriageAgent(
         repo_root=REPO_ROOT,
         strategy=strategy,
