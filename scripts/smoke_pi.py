@@ -76,6 +76,17 @@ def main() -> int:
     print("steps:")
     for index, step in enumerate(plan.steps, start=1):
         print(f"  {index}. {step}")
+
+    # Article X: declared uncertainty is surfaced, not buried in the object.
+    # An empty list is itself a claim - that nothing was assumed - so it is
+    # reported rather than silently omitted.
+    print()
+    if plan.open_questions:
+        print(f"open questions ({len(plan.open_questions)}) - answer these before executing:")
+        for index, question in enumerate(plan.open_questions, start=1):
+            print(f"  {index}. {question}")
+    else:
+        print("open questions: none declared (the plan asserts it assumed nothing)")
     return 0
 
 

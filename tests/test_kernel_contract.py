@@ -188,3 +188,46 @@ class TestStateDiscipline:
     def test_kn9_generative_methods_are_enumerable(self) -> None:
         agent = ContractAgent()
         assert agent.generative_methods() == ["summarize", "unannotated"]
+
+
+class TestDeclaredUncertainty:
+    """KN-10/KN-11: uncertainty is a field of the contract, not a hope.
+
+    Article X requires the harness to declare what it does not know rather
+    than answer plausibly. Prose asking a model to flag uncertainty is advice
+    it may skip; a field is one the decoder refuses to build without.
+    """
+
+    def test_kn10_the_plan_contract_carries_declared_unknowns(self) -> None:
+        from dataclasses import fields as dataclass_fields
+
+        from septacore.agents.triage import TaskPlan
+
+        names = {f.name for f in dataclass_fields(TaskPlan)}
+        assert "open_questions" in names, (
+            "a generative output contract must oblige the model to declare "
+            "what would change its answer (KN-10)"
+        )
+
+    def test_kn10_unknowns_survive_decoding_into_the_declared_type(self) -> None:
+        """The field must be real through the seam, not merely declared."""
+        from septacore.agents.triage import TaskPlan
+        from septacore.strategies import decode_payload
+
+        plan = decode_payload(
+            '{"bead_id": "septa-1", "failing_test_path": "tests/test_x.py",'
+            ' "steps": ["author failing test"], "rationale": "traces to SPEC-0001",'
+            ' "open_questions": ["Which provider should the default target?"]}',
+            TaskPlan,
+        )
+        assert plan.open_questions == ("Which provider should the default target?",)
+
+    def test_kn10_the_instruction_asks_for_unknowns_not_hedges(self) -> None:
+        """The docstring IS the prompt, so the obligation must be in it."""
+        import inspect
+
+        from septacore.agents.triage import TriageAgent
+
+        instruction = inspect.getdoc(TriageAgent.plan_task) or ""
+        assert "open_questions" in instruction
+        assert "Article X" in instruction
