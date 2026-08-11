@@ -190,6 +190,11 @@ def _build_parser() -> argparse.ArgumentParser:
     create.add_argument("--priority", type=int, default=2, choices=range(5))
     create.add_argument("--deps", nargs="*", default=[])
 
+    # PO-9: claiming work must be reachable through a sanctioned command;
+    # BL-6 defines in_progress and Article IV forbids hand-editing the file.
+    claim = subcommands.add_parser("claim", help="take a bead (ready -> in_progress)")
+    claim.add_argument("bead_id")
+
     close = subcommands.add_parser("close", help="mark a bead closed")
     close.add_argument("bead_id")
 
@@ -221,6 +226,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 deps=tuple(args.deps),
             )
             print(f"created {bead.id}: {bead.title}")
+        elif args.command == "claim":
+            bead = ledger.set_status(args.bead_id, "in_progress")
+            print(f"{bead.id} -> in_progress: {bead.title}")
         elif args.command == "close":
             bead = ledger.set_status(args.bead_id, "closed")
             print(f"{bead.id} -> closed: {bead.title}")

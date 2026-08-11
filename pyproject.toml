@@ -10,6 +10,11 @@ requires-python = ">=3.10"
 readme = "README.md"
 dependencies = []
 
+[project.scripts]
+# PO-7: one command, so daily operation needs no `python -m` and no
+# knowledge of module paths.
+septacore = "septacore.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
