@@ -41,6 +41,11 @@ def repo(tmp_path: Path) -> Path:
          "title": "done", "deps": []},
         {"id": "t-4", "type": "feature", "priority": 1, "status": "ready",
          "title": "blocked by open dep", "deps": ["t-1"]},
+        # t-5 exists so priority order and type order DISAGREE. Without it,
+        # sorting by bead type happens to produce the same sequence as
+        # sorting by priority tier, and a wrong sort key is undetectable.
+        {"id": "t-5", "type": "bug", "priority": 3, "status": "ready",
+         "title": "low-priority bug", "deps": []},
     ]
     (beads / "issues.jsonl").write_text(
         "\n".join(json.dumps(i) for i in issues), encoding="utf-8"
@@ -68,7 +73,10 @@ class TestDeterministicTools:
         ready = agent.ready_issues()
         assert all(isinstance(b, Bead) for b in ready)
         # t-4 is excluded: its dep t-1 is ready, not closed (BL-3).
-        assert [b.id for b in ready] == ["t-2", "t-1"]
+        # BL-2 orders by priority tier alone: t-2 (p0), t-1 (p2), t-5 (p3).
+        # Sorting by bead type would give t-2, t-5, t-1 -- bug, bug, task --
+        # so this sequence distinguishes the two keys rather than coinciding.
+        assert [b.id for b in ready] == ["t-2", "t-1", "t-5"]
 
     def test_state_is_typed_and_snapshotable(self, repo: Path) -> None:
         agent = TriageAgent(repo_root=repo)
