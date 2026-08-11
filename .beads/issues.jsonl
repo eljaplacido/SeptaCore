@@ -1,4 +1,4 @@
 {"id": "septa-1", "type": "task", "priority": 2, "status": "closed", "title": "Bootstrap Level 0/1 MVH: constitution, agent scaffold, deterministic checks", "deps": [], "provenance": "bootstrap", "created": "2026-08-11"}
 {"id": "septa-2", "type": "task", "priority": 2, "status": "closed", "title": "Author first EARS specification for the initial SeptaCore feature", "deps": ["septa-1"], "provenance": "bootstrap", "created": "2026-08-11"}
-{"id": "septa-3", "type": "chore", "priority": 3, "status": "ready", "title": "Wire scripts/check.py into CI once a remote exists (Level 1 trigger)", "deps": ["septa-1"], "provenance": "bootstrap", "created": "2026-08-11"}
+{"id": "septa-3", "type": "chore", "priority": 3, "status": "closed", "title": "Wire scripts/check.py into CI once a remote exists (Level 1 trigger)", "deps": ["septa-1"], "provenance": "bootstrap", "created": "2026-08-11"}
 {"id": "septa-4", "type": "feature", "priority": 1, "status": "closed", "title": "Implement dependency-aware BeadsLedger (SPEC-0001) and integrate into TriageAgent", "deps": ["septa-2"], "provenance": "septa-2", "created": "2026-08-11"}
