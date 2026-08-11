@@ -7,6 +7,7 @@ Deterministic module — the gate runs ``python -m septacore.memory`` (CM-5).
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -64,11 +65,19 @@ class CoreMemory:
         return "\n\n".join(sections)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """CM-5/CM-7: gate entry point. Exit 0 only if every manifest exists and
     is within its cap. The floor matters as much as the ceiling: an absent
-    anchor is indistinguishable from an empty one at the prompt."""
-    memory = CoreMemory(root=Path.cwd())
+    anchor is indistinguishable from an empty one at the prompt.
+
+    PO-12: the root is a parameter. Reading the process working directory
+    here made `septacore memory --repo X` print X and then report on a
+    different repository entirely.
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", default=".", help="repository root")
+    args = parser.parse_args(argv)
+    memory = CoreMemory(root=Path(args.root).resolve())
     problems = [
         f"{name} is missing; the always-on anchor cannot silently vanish"
         for name in memory.missing()

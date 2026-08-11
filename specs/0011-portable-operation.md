@@ -56,8 +56,30 @@ their own checkout.
 
   An enclosing unrelated repository is not a rare accident; dotfile
   management, a stray `git init`, or a home-directory backup all produce it.
-  Walking up for an artifact the harness itself installed is the only
-  fallback that cannot escape into somebody else's tree.
+- **PO-11 (Unwanted):** If the working directory lies inside a Git working
+  tree, then the search for a governed ancestor shall not ascend above that
+  tree's root.
+
+  PO-6 alone was insufficient, and the first implementation defeated it.
+  The walk-up for a governed marker returned *before* PO-6's guard was
+  reached, so a directory merely *named* `specs/` in an unrelated ancestor
+  captured the resolution. Reproduced: with the Git top level at
+  `.../innerproject`, the harness governed `.../outer` — a different,
+  enclosing, non-Git directory — because `outer/specs/` existed.
+
+  The source carried a comment asserting this fallback "cannot escape into
+  an unrelated tree". **That claim was false when written.** A repository
+  boundary is a boundary: the search may look upward for the project's own
+  root, never past it into somebody else's.
+- **PO-12 (Ubiquitous):** Every subcommand that inspects the repository shall
+  receive the resolved root. A subcommand that reads the process working
+  directory instead reports on a tree other than the one it just named.
+
+  Measured: `septacore memory --repo X` printed `X` and then reported
+  `GREEN - manifests within caps` about manifests of 9,000 and 5,000
+  characters against caps of 4,000 and 2,000 — because it had validated
+  SeptaCore's own manifests. The header and the verdict described different
+  repositories, which is worse than either failing or refusing.
 - **PO-2 (Ubiquitous):** Every gate entry point shall accept an explicit
   root, so a caller can govern a repository without changing directory.
 - **PO-3 (Ubiquitous):** The beads ledger shall be located under the

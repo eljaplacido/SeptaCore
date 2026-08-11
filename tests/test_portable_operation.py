@@ -293,3 +293,66 @@ class TestConsoleEntryPoint:
         cli_main(["list", "--repo", str(governed)])
         after = capsys.readouterr().out.splitlines()[0]
         assert before == after
+
+
+class TestDogfoodDefects:
+    """PO-11/PO-12: found by pointing the harness at the operator's own
+    projects. Neither was reachable from inside SeptaCore."""
+
+    def test_po11_the_walk_up_does_not_ascend_past_the_git_toplevel(
+        self, tmp_path: Path
+    ) -> None:
+        """A directory merely NAMED specs/ in an unrelated ancestor captured
+        the resolution, because the walk-up returned before PO-6's guard."""
+        outer = tmp_path / "outer"
+        (outer / "specs").mkdir(parents=True)
+        inner = outer / "innerproject"
+        deep = inner / "backend" / "app"
+        deep.mkdir(parents=True)
+        subprocess.run(
+            ["git", "init", "-q", str(inner)],
+            check=True, capture_output=True, stdin=subprocess.DEVNULL,
+        )
+
+        resolved = resolve_root(env={}, cwd=deep)
+        assert resolved != outer.resolve(), "must not escape past the git toplevel"
+        assert outer.resolve() not in [resolved, *resolved.parents[:0]]
+
+    def test_po11_a_governed_ancestor_inside_the_tree_is_still_found(
+        self, tmp_path: Path
+    ) -> None:
+        """The bound must not break the legitimate case."""
+        project = tmp_path / "project"
+        (project / "specs").mkdir(parents=True)
+        deep = project / "src" / "pkg"
+        deep.mkdir(parents=True)
+        subprocess.run(
+            ["git", "init", "-q", str(project)],
+            check=True, capture_output=True, stdin=subprocess.DEVNULL,
+        )
+        assert resolve_root(env={}, cwd=deep) == project.resolve()
+
+    def test_po12_memory_reports_on_the_root_it_was_given(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """It printed the target root and then reported GREEN about
+        9,000-character manifests, having measured SeptaCore's own."""
+        from septacore.memory import main as memory_main
+
+        (tmp_path / "MEMORY.md").write_text("x" * 9000, encoding="utf-8")
+        (tmp_path / "USER.md").write_text("y" * 5000, encoding="utf-8")
+        assert memory_main(["--root", str(tmp_path)]) == 1
+        output = capsys.readouterr().out
+        assert "GREEN" not in output
+        assert "9000" in output
+
+    def test_po12_the_cli_passes_the_root_to_every_inspecting_subcommand(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.cli import main as cli_main
+
+        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
+        (tmp_path / "MEMORY.md").write_text("x" * 9000, encoding="utf-8")
+        (tmp_path / "USER.md").write_text("y" * 5000, encoding="utf-8")
+        assert cli_main(["memory", "--repo", str(tmp_path)]) == 1
+        assert "GREEN" not in capsys.readouterr().out

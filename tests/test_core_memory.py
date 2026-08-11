@@ -111,14 +111,14 @@ class TestGateEntryPoint:
         self, root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.chdir(root)
-        assert main() == 0
+        assert main([]) == 0
 
     def test_cm5_main_red_on_violation(
         self, root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         (root / "MEMORY.md").write_text("x" * 4001, encoding="utf-8")
         monkeypatch.chdir(root)
-        assert main() != 0
+        assert main([]) != 0
 
     def test_cm5_main_red_on_user_manifest_violation(
         self, root: Path, monkeypatch: pytest.MonkeyPatch
@@ -126,7 +126,7 @@ class TestGateEntryPoint:
         """The USER.md limb of the cap check, which no test exercised."""
         (root / "USER.md").write_text("x" * 2001, encoding="utf-8")
         monkeypatch.chdir(root)
-        assert main() != 0
+        assert main([]) != 0
 
 
 class TestManifestFloor:
@@ -144,7 +144,7 @@ class TestManifestFloor:
     ) -> None:
         (root / "USER.md").unlink()
         monkeypatch.chdir(root)
-        assert main() != 0
+        assert main([]) != 0
         assert "USER.md" in capsys.readouterr().out
 
     def test_cm7_main_red_on_an_empty_repository_root(
@@ -152,4 +152,4 @@ class TestManifestFloor:
     ) -> None:
         """The measured hole: no manifests at all used to report GREEN."""
         monkeypatch.chdir(tmp_path)
-        assert main() != 0
+        assert main([]) != 0
