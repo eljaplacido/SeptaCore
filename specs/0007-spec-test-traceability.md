@@ -32,12 +32,19 @@ fundamental property first: that the requirement is not simply forgotten.
 - **TR-1 (Ubiquitous):** The gate shall extract every EARS identifier
   declared in `specs/*.md`, where a declaration is a list item of the form
   `- **ID-N (Pattern):**`.
-- **TR-2 (Ubiquitous):** The gate shall treat an identifier as covered when
-  it appears anywhere under `tests/`, in a test name, docstring, or comment.
-  Matching shall be case-insensitive and shall accept the separator forms
-  the repository actually uses, so the established convention
-  `def test_ps2_...` covers `PS-2` without requiring a redundant docstring
-  restating the identifier.
+- **TR-2 (Ubiquitous):** The gate shall treat an identifier as covered only
+  when it appears in the name or docstring of a test function, or in the
+  name or docstring of the test class enclosing it. Matching shall be
+  case-insensitive and shall accept the separator forms the repository
+  actually uses, so the established convention `def test_ps2_...` covers
+  `PS-2` without requiring a redundant docstring restating the identifier.
+
+  This is narrower than the original rule, which counted an appearance
+  *anywhere* under `tests/`. That rule was measurably too weak: MC-7 was
+  reported verified with no test at all, because the identifier occurred
+  inside the prose range `MC-1 .. MC-7` in a module docstring. Naming a
+  requirement in a test's name or docstring is a claim of coverage;
+  incidental text is not.
 - **TR-3 (Unwanted):** If any declared identifier is unreferenced, then the
   gate shall fail and list each orphan with the specification that declares
   it.
@@ -48,3 +55,31 @@ fundamental property first: that the requirement is not simply forgotten.
   occurrence of `BC-10` and `xps2` never satisfies `PS-2`. A plain word
   boundary is insufficient because the conventional form embeds the
   identifier between underscores.
+- **TR-6 (Unwanted):** If an identifier appears only in module-level text —
+  a module docstring, a module constant, or fixture data — then it shall
+  not be treated as covered, because none of those is a test.
+- **TR-7 (Ubiquitous):** A test file that cannot be parsed shall fail the
+  gate, naming the file. Scoping coverage to test functions requires parsing
+  the test module; a file that does not parse must be reported rather than
+  silently contributing no references, which would otherwise convert a
+  syntax error into a spurious traceability failure elsewhere.
+
+## Residual weakness, stated rather than implied
+
+A test docstring that *discusses* another requirement still claims coverage
+of it. This was found while implementing TR-6: the test asserting that a
+module-level prose range cannot claim coverage named the real identifier in
+its own docstring, and thereby claimed it — so the strengthened gate briefly
+reported the very requirement it was proving uncovered.
+
+The rule is therefore *narrower* than before but not airtight, and the
+boundary is worth naming precisely: **a docstring is a claim.** If a test
+names a requirement id, it asserts that it verifies it. Discussing an
+identifier without testing it is a false claim, and the fix is to not write
+the identifier — as this specification's own test now does.
+
+Making this airtight would mean parsing claims into a structured form (a
+marker, a decorator, or a registry) rather than reading prose, which trades
+the convention `def test_ps2_...` — currently the only thing agents and
+humans have to remember — for machinery. Deferred until a false claim is
+observed in practice rather than constructed in a test.
