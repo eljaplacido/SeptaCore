@@ -335,15 +335,25 @@ def _module_is_importable(step: Step, root: Path) -> bool:
     return probe.returncode == 0
 
 
-def report_lines(report: GateReport) -> list[str]:
-    """DG-6/DG-9: the summary that makes a narrowed gate visible."""
-    lines = [f"[check] repository: {report.root}"]
+def header_lines(root: Path) -> list[str]:
+    """PO-4/DG-13: what the gate says BEFORE it runs anything.
 
-    # DG-13: name the environment for the same reason PO-4 names the root -- a
-    # run against the wrong one must be visible in the header, not inferred.
-    interpreter = project_interpreter(report.root)
+    Both facts answer "which repository is this verdict about" -- the root and
+    the interpreter are the two halves of that question -- so both belong ahead
+    of the first stage rather than in the footer, where they would be read
+    after the results they qualify.
+    """
+    lines = [f"[check] repository: {root}"]
+    interpreter = project_interpreter(root)
     if interpreter is not None:
         lines.append(f"[check] interpreter: {interpreter}")
+    return lines
+
+
+def summary_lines(report: GateReport) -> list[str]:
+    """DG-6/DG-9/DG-19: the summary that makes a narrowed gate visible."""
+    lines: list[str] = []
+    interpreter = project_interpreter(report.root)
 
     for result in report.results:
         if result.status == "not-applicable":
@@ -426,6 +436,11 @@ def report_lines(report: GateReport) -> list[str]:
     return lines
 
 
+def report_lines(report: GateReport) -> list[str]:
+    """The whole report: what the gate said before, and what it said after."""
+    return header_lines(report.root) + summary_lines(report)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Gate entry point over the declared steps."""
     import argparse
@@ -453,14 +468,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[check] NOT MEASURED - {exc}")
         return EXIT_COULD_NOT_MEASURE
 
-    print(f"[check] repository: {root}", flush=True)
+    for line in header_lines(root):
+        print(line, flush=True)
     report = GateReport(root=root, census=census(root), declared=is_declared(root))
     for step in steps:
-        if step.applicable(root) and shutil.which(step.argv[0]) is not None:
-            print(f"[check] {step.name}", flush=True)
+        # GT-1: echo the RESOLVED command, so the gate is auditable without
+        # reading its source and the operator sees what actually launched --
+        # `npm` and `npm.CMD` are different answers to "what ran here" (DG-16).
+        # The guard matches run()'s launchability test rather than a narrower
+        # one, so a step announced is a step attempted.
+        resolved = shutil.which(step.argv[0])
+        launchable = resolved is not None or Path(step.argv[0]).exists()
+        if step.applicable(root) and launchable:
+            command = " ".join([resolved or step.argv[0], *step.argv[1:]])
+            print(f"[check] {step.name}: {command}", flush=True)
         report.results.extend(run(root, [step]).results)
 
-    for line in report_lines(report)[1:]:
+    for line in summary_lines(report):
         print(line)
     return report.exit_code()
 

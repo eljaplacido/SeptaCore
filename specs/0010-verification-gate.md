@@ -45,14 +45,34 @@ confused — which is exactly when a triage table is consulted.
 - **GT-1 (Ubiquitous):** The gate shall run a declared, ordered sequence of
   stages, printing each stage's name and command before running it, so its
   behaviour is auditable without reading its source.
-- **GT-2 (Unwanted):** If any stage exits non-zero, then the gate shall stop
-  at that stage, report which stage failed and with what code, and propagate
-  a non-zero exit. It shall never report GREEN when a stage has failed.
-- **GT-3 (Ubiquitous):** The declared stages shall cover every deterministic
-  anchor the constitution relies on: lint, core-memory validation, repository
-  map freshness, specification traceability, skill integrity, and the unit
-  tests. Removing an anchor from the sequence shall fail the suite, so the
-  gate cannot be quietly narrowed.
+- **GT-2 (Unwanted):** If any stage exits non-zero, then the gate shall name
+  that stage and the code it exited with, shall never report GREEN, and shall
+  itself exit non-zero under SPEC-0012's DG-7 contract. It shall **attempt
+  every applicable stage** rather than stopping at the first failure.
+
+  This reverses the original wording, and the reversal is a consequence rather
+  than a preference. DG-6 and DG-19 require the summary to account for every
+  step the gate was given — ran, not applicable, could not measure, summing to
+  the total. A gate that stops at the first failure reports "3 ran" out of six
+  and calls it a verdict, which is narrowing that hides itself: the same defect
+  DG-6 exists to expose, produced by the gate's own control flow.
+
+  The cost is stated rather than discovered later: a red run now costs the sum
+  of the applicable stages instead of short-circuiting. That is the price of a
+  complete picture in one run, and it is the right trade for an agent loop,
+  where a second and third round-trip cost more than the stages do.
+
+- **GT-3 (Ubiquitous):** The **built-in** stages shall cover every
+  deterministic anchor the constitution relies on: lint, core-memory
+  validation, repository map freshness, specification traceability, skill
+  integrity, and the unit tests. Removing an anchor from the sequence shall
+  fail the suite, so the gate cannot be quietly narrowed.
+
+  *Built-in*, not *declared*: SPEC-0012 DG-1 hands the step list to the
+  governed repository, and SeptaCore cannot pin a foreign `.septacore.json`.
+  What it can pin is the list a repository gets when it has declared nothing,
+  which is where this anti-narrowing property belongs. DG-9's census and DG-14
+  are what cover the declared case.
 - **GT-6 (Unwanted):** If a stage measures nothing — no requirements declared,
   no skills discovered, no core-memory content — then it shall report NOT
   MEASURED and fail, never GREEN.

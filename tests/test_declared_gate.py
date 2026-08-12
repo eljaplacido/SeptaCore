@@ -592,3 +592,30 @@ class TestAWrappedGateKeepsItsMeaning:
         assert len(report.ran) + len(report.skipped) + len(report.unmeasured) == len(
             steps
         )
+
+
+class TestTheHeaderComesFirst:
+    """SPEC-0012 DG-13, bead septa-95.
+
+    DG-13 says the interpreter is named "alongside the governed root" so a run
+    against the wrong environment is visible in the header. It was printed in
+    the footer, after the results it qualifies.
+    """
+
+    def test_dg13_the_interpreter_is_named_before_the_first_step_runs(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.gate import main as gate_main
+
+        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
+        interpreter = tmp_path / ".venv" / "Scripts" / "python.exe"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_text("", encoding="utf-8")
+        declare(tmp_path, [{"name": "step-one", "argv": list(OK)}])
+
+        gate_main(["--repo", str(tmp_path)])
+        lines = capsys.readouterr().out.splitlines()
+
+        header = next(i for i, line in enumerate(lines) if "interpreter:" in line)
+        first_step = next(i for i, line in enumerate(lines) if "step-one" in line)
+        assert header < first_step, "the interpreter was reported after the run"
