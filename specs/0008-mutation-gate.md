@@ -79,6 +79,32 @@ have no mutant at all.
   it describes, silently, and a mutant that cannot be applied would otherwise
   be counted as killed.
 
+- **MU-8 (State-driven):** While a mutant is *equivalent* on the running
+  platform — the mutated code and the original cannot differ in any observable
+  way there — it shall be reported as NOT APPLICABLE rather than survived, and
+  a mutant may declare the platforms on which it is killable.
+
+  This is DG-4's applicability doctrine one level up, and it was found the same
+  way DG-4's motivating defect was: by running somewhere else. The first CI run
+  of this catalog reported 2 of 16 survived on Linux while all 16 died on
+  Windows, and both survivors are equivalent rather than untested:
+
+  - **DG-16** — the gap between *resolvable* and *launchable* is created by
+    `PATHEXT`. On POSIX, `shutil.which` and a bare-name launch agree, so
+    executing the resolved path is unobservable and no test can kill the
+    mutant.
+  - **PO-14** — case-insensitive marker matching requires a case-insensitive
+    filesystem. On a case-sensitive one, comparing against the name on disk and
+    asking `exists()` are the same question.
+
+  SPEC-0009 records exactly this shape for KN-2 and KN-5 across interpreters,
+  and septa-32 predicted it for this gate: *"a single-interpreter mutation
+  score produces false survivors, and the natural response to a false survivor
+  — deleting the code it lands on — removes a guarantee on the other
+  interpreter."* An equivalent mutant is not evidence of a weak test, and
+  treating it as one would delete a Windows guarantee to make a Linux run
+  green.
+
 - **MU-7 (Ubiquitous):** The mutation run shall be a separate command rather
   than a stage of the default gate, and shall be runnable on demand and in CI.
 

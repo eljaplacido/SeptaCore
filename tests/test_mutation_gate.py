@@ -213,3 +213,48 @@ class TestItIsNotAGateStage:
             commands.update(action.choices or {})
 
         assert "mutants" in commands
+
+
+class TestAnEquivalentMutantIsNotASurvivor:
+    """MU-8, found by CI: 2 of 16 survived on Linux while 16 of 16 died on
+    Windows, and both survivors were equivalent rather than untested."""
+
+    def test_mu8_a_mutant_for_another_platform_is_not_applicable(
+        self, sandbox: Path
+    ) -> None:
+        import os
+
+        elsewhere = "posix" if os.name == "nt" else "nt"
+        results = run_catalog(
+            [mutant(platforms=(elsewhere,))], root=sandbox, runner=lambda _: 0
+        )
+
+        assert results[0].applicable is False
+
+    def test_mu8_an_inapplicable_mutant_does_not_fail_the_run(
+        self, sandbox: Path
+    ) -> None:
+        """Treating an equivalent mutant as a survivor would delete a
+        guarantee that holds elsewhere to make this run green."""
+        import os
+
+        elsewhere = "posix" if os.name == "nt" else "nt"
+
+        code = main(
+            root=sandbox,
+            catalog=[mutant(platforms=(elsewhere,))],
+            runner=lambda _: 0,
+            quiet=True,
+        )
+
+        assert code == 0
+
+    def test_mu8_it_is_never_silently_dropped(
+        self, sandbox: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import os
+
+        elsewhere = "posix" if os.name == "nt" else "nt"
+        main(root=sandbox, catalog=[mutant(platforms=(elsewhere,))], runner=lambda _: 0)
+
+        assert "equivalent on" in capsys.readouterr().out

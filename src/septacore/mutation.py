@@ -17,6 +17,7 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Sequence
@@ -41,12 +42,21 @@ class Mutant:
     old: str
     new: str
     note: str
+    # MU-8: platforms (os.name values) where this mutant is KILLABLE. Empty
+    # means everywhere. A mutant that is equivalent here is not evidence of a
+    # weak test, and treating it as one would delete a guarantee that holds
+    # elsewhere to make this run green.
+    platforms: tuple[str, ...] = ()
+
+    def applicable_here(self) -> bool:
+        return not self.platforms or os.name in self.platforms
 
 
 @dataclass(frozen=True)
 class Verdict:
     mutant: Mutant
     killed: bool
+    applicable: bool = True
 
 
 # --- The catalog ------------------------------------------------------------
@@ -99,6 +109,9 @@ CATALOG: tuple[Mutant, ...] = (
         old="        argv = [resolved or step.argv[0], *step.argv[1:]]",
         new="        argv = list(step.argv)",
         note="the bare name is launched, so a PATHEXT shim cannot start",
+        # MU-8: the gap between resolvable and launchable is PATHEXT's. On
+        # POSIX the two agree and the mutation is unobservable.
+        platforms=("nt",),
     ),
     Mutant(
         requirement="DG-17", path=GATE,
@@ -162,6 +175,10 @@ CATALOG: tuple[Mutant, ...] = (
         old="        if part not in names:\n            return False",
         new="        if not (current / part).exists():\n            return False",
         note="marker matching becomes case-insensitive again on NTFS",
+        # MU-8: needs a case-insensitive filesystem to be observable at all.
+        # On a case-sensitive one, comparing against the name on disk and
+        # asking exists() are the same question.
+        platforms=("nt",),
     ),
 )
 
@@ -193,6 +210,9 @@ def run_catalog(
     """Apply each mutant, ask its requirement's tests, and always restore."""
     verdicts: list[Verdict] = []
     for mutant in catalog:
+        if not mutant.applicable_here():  # MU-8
+            verdicts.append(Verdict(mutant=mutant, killed=False, applicable=False))
+            continue
         target = root / mutant.path
         original = target.read_text(encoding="utf-8")
         if mutant.old not in original:
@@ -242,10 +262,19 @@ def main(
 
     verdicts = run_catalog(entries, root=root, runner=execute)
 
-    survivors = [v for v in verdicts if not v.killed]
+    survivors = [v for v in verdicts if v.applicable and not v.killed]
+    skipped = [v for v in verdicts if not v.applicable]
     for verdict in verdicts:
-        mark = "killed  " if verdict.killed else "SURVIVED"
+        if not verdict.applicable:
+            mark = "N/A     "
+        else:
+            mark = "killed  " if verdict.killed else "SURVIVED"
         say(f"[mutants] {mark} {verdict.mutant.requirement}: {verdict.mutant.note}")
+    if skipped:
+        say(
+            f"[mutants] {len(skipped)} equivalent on {os.name} and not "
+            "evidence of a weak test (MU-8)"
+        )
 
     # MU-5: a score over a catalog that omits half the rules is GT-6's zero
     # denominator wearing a percentage, so the blind spots are named.
@@ -260,7 +289,8 @@ def main(
             "surviving mutant is a rule that reads correct and is not"
         )
         return 1
-    say(f"[mutants] GREEN - {len(verdicts)}/{len(verdicts)} killed")
+    ran = [v for v in verdicts if v.applicable]
+    say(f"[mutants] GREEN - {len(ran)}/{len(ran)} killed")
     return 0
 
 
