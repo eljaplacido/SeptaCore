@@ -7,9 +7,18 @@
   (ADR-0002).
 - Execution shell: Pi terminal agent; project skills in `.pi/skills/`.
   Shell is swappable — all intelligence lives in repository files.
-- Verification gate: `python scripts/check.py` — ruff, core-memory caps,
-  repo-map freshness, spec traceability, pytest. Same gate locally and in
-  CI; no CI-only logic.
+- Verification gate: **one** implementation, `septacore.gate` (SPEC-0012).
+  `python scripts/check.py`, `septacore check` and `python -m septacore.gate`
+  are the same gate; the first two delegate. Steps come from
+  `.septacore.json` at the governed root, else six built-ins: ruff,
+  core-memory caps, repo-map freshness, spec traceability, skill integrity,
+  pytest. Same gate locally and in CI; no CI-only logic.
+- Gate honesty rules, all bound to tests: absent `requires` = NOT APPLICABLE
+  (never RED); nothing applicable = NOT MEASURED; built-ins that partly fit
+  are never GREEN (DG-14); Python steps use the *governed* root's `.venv`,
+  never `sys.executable` (DG-10); a step that cannot launch or import is
+  could-not-measure, never a crash (DG-12/DG-15). Exit contract: 0 pass,
+  1 blocking failed, 2 could not measure, 3 advisory/ratchet regressed.
 - `llms.txt` is the generated repository map (SPEC-0006): read it to learn
   real module names. Regenerate with `python -m septacore.repomap --write`
   after adding or renaming a module or spec, or the gate fails.

@@ -163,16 +163,22 @@ class TestGateTargeting:
         for entry in (repomap_main, traceability_main, skills_main):
             entry(["--root", str(governed)])  # must not raise
 
+    @staticmethod
+    def _declare(root: Path, steps: list[dict]) -> None:
+        import json
+
+        (root / ".septacore.json").write_text(
+            json.dumps({"steps": steps}), encoding="utf-8"
+        )
+
     def test_po2_the_gate_accepts_an_explicit_repository(
-        self, governed: Path, monkeypatch: pytest.MonkeyPatch
+        self, governed: Path
     ) -> None:
+        import sys as _sys
+
         check = self.load_check()
-        monkeypatch.setattr(
-            check, "CHECKS", [("noop", ["x"])]
-        )
-        monkeypatch.setattr(
-            check.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0})()
-        )
+        self._declare(governed, [{"name": "noop", "argv": [_sys.executable, "-c", "pass"]}])
+
         assert check.main(["--repo", str(governed)]) == 0
 
     def test_po4_stages_run_against_the_resolved_root_and_it_is_printed(
@@ -181,6 +187,10 @@ class TestGateTargeting:
     ) -> None:
         """The defect: every stage ran with cwd=SeptaCore, so the gate
         verified itself and reported GREEN about somebody else's tree."""
+        import sys as _sys
+
+        from septacore import gate
+
         check = self.load_check()
         seen: list[Path] = []
 
@@ -188,8 +198,11 @@ class TestGateTargeting:
             seen.append(Path(cwd))
             return type("R", (), {"returncode": 0})()
 
-        monkeypatch.setattr(check, "CHECKS", [("a", ["x"]), ("b", ["y"])])
-        monkeypatch.setattr(check.subprocess, "run", fake_run)
+        self._declare(governed, [
+            {"name": "a", "argv": [_sys.executable, "-c", "pass"]},
+            {"name": "b", "argv": [_sys.executable, "-c", "pass"]},
+        ])
+        monkeypatch.setattr(gate.subprocess, "run", fake_run)
 
         assert check.main(["--repo", str(governed)]) == 0
         assert seen == [governed.resolve(), governed.resolve()]
@@ -198,8 +211,12 @@ class TestGateTargeting:
     def test_po5_the_gate_refuses_an_ungoverned_tree(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
+        from septacore.gate import EXIT_COULD_NOT_MEASURE
+
         check = self.load_check()
-        assert check.main(["--repo", str(tmp_path)]) == 1
+        # DG-7: refusing to measure is exit 2, never exit 1 -- "I could not
+        # tell" and "your code is wrong" are different answers (septa-103).
+        assert check.main(["--repo", str(tmp_path)]) == EXIT_COULD_NOT_MEASURE
         output = capsys.readouterr().out
         assert "NOT MEASURED" in output
         assert "GREEN" not in output
@@ -222,11 +239,22 @@ class TestConsoleEntryPoint:
         assert "[project.scripts]" in config
         assert 'septacore = "septacore.cli:main"' in config
 
-    def test_po7_the_cli_gate_stages_match_the_script(self) -> None:
-        """Two entry points to one gate must not drift apart."""
+    def test_po7_there_is_one_gate_implementation(self) -> None:
+        """Two entry points to one gate must not drift apart -- and the way to
+        guarantee that is for there to be nothing to drift.
+
+        There were three: scripts/check.py's CHECKS, cli's GATE_STAGES, and
+        septacore.gate. Only the third honoured a repository's own
+        .septacore.json, and it was the one neither operator-facing entry point
+        used (septa-95).
+        """
         import importlib.util
 
-        from septacore.cli import GATE_STAGES
+        from septacore import cli
+        from septacore.gate import main as gate_main
+
+        assert not hasattr(cli, "GATE_STAGES")
+        assert not hasattr(cli, "_run_gate")
 
         path = Path(__file__).resolve().parent.parent / "scripts" / "check.py"
         spec = importlib.util.spec_from_file_location("septacore_check_cli", path)
@@ -234,7 +262,8 @@ class TestConsoleEntryPoint:
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
 
-        assert [n for n, _ in GATE_STAGES] == [n for n, _ in script.CHECKS]
+        assert not hasattr(script, "CHECKS")
+        assert script.main is gate_main, "the script is not the gate"
 
     def test_po8_subcommands_act_on_the_resolved_root(
         self, governed: Path, capsys: pytest.CaptureFixture[str]

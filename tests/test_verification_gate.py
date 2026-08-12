@@ -9,15 +9,33 @@ same way tests/test_smoke_script.py loads the smoke script.
 from __future__ import annotations
 
 import importlib.util
+import json
+import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
+from septacore.gate import builtin_steps
+from septacore.gate import main as gate_main
 from septacore.skills import discover, main, violations
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CHECK_PATH = REPO_ROOT / "scripts" / "check.py"
+
+
+def declare_steps(root: Path, steps: list[dict]) -> None:
+    """SPEC-0012 DG-1: give the governed root its own step list."""
+    (root / ".septacore.json").write_text(
+        json.dumps({"steps": steps}), encoding="utf-8"
+    )
+
+
+@pytest.fixture
+def governed_root(tmp_path: Path) -> Path:
+    """PO-5: a tree the harness recognises, so the gate acts rather than refuses."""
+    (tmp_path / "AGENTS.md").write_text("# constitution" + chr(10), encoding="utf-8")
+    return tmp_path
 
 
 def load_check() -> ModuleType:
@@ -47,20 +65,46 @@ def skills_root(tmp_path: Path) -> Path:
 
 
 class TestGateStages:
-    """GT-1/GT-2/GT-3: the gate's own contract."""
+    """GT-1/GT-2/GT-3 over THE gate.
 
-    def test_gt1_every_stage_declares_a_name_and_a_command(self) -> None:
-        check = load_check()
-        assert check.CHECKS, "the gate must declare its stages"
-        for name, command in check.CHECKS:
-            assert isinstance(name, str) and name
-            assert isinstance(command, list) and command
+    These used to pin `scripts/check.py`'s own CHECKS list. There were three
+    implementations of the gate and only one honoured a repository's
+    `.septacore.json`; the anchors now sit on the list that actually runs
+    (septa-95).
+    """
 
-    def test_gt3_every_deterministic_anchor_is_in_the_sequence(self) -> None:
+    def test_gt1_every_stage_declares_a_name_and_a_command(
+        self, tmp_path: Path
+    ) -> None:
+        steps = builtin_steps(tmp_path)
+        assert steps, "the gate must declare its stages"
+        for step in steps:
+            assert isinstance(step.name, str) and step.name
+            assert step.argv and all(isinstance(part, str) for part in step.argv)
+
+    def test_gt1_the_gate_echoes_each_stage_command_before_running_it(
+        self, governed_root: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """GT-1's literal claim: auditable without reading its source. A name
+        alone does not tell an operator what ran."""
+        declare_steps(governed_root, [{"name": "noop", "argv": [sys.executable, "-c", "pass"]}])
+
+        gate_main(["--repo", str(governed_root)])
+
+        out = capsys.readouterr().out
+        assert "[check] noop:" in out, "the stage command is not echoed"
+        assert "-c" in out
+
+    def test_gt3_every_deterministic_anchor_is_in_the_sequence(
+        self, tmp_path: Path
+    ) -> None:
         """Removing an anchor must fail here, so the gate cannot be quietly
-        narrowed. This is the mutation that previously survived all 123 tests."""
-        check = load_check()
-        joined = " ".join(" ".join(command) for _, command in check.CHECKS)
+        narrowed. This is the mutation that previously survived all 123 tests.
+
+        Pinned on the BUILT-IN list: DG-1 hands the step list to the governed
+        repository, and SeptaCore cannot pin a foreign declaration.
+        """
+        joined = " ".join(" ".join(step.argv) for step in builtin_steps(tmp_path))
         for anchor in (
             "ruff",
             "septacore.memory",
@@ -71,52 +115,44 @@ class TestGateStages:
         ):
             assert anchor in joined, f"{anchor} is no longer a gate stage"
 
-    def test_gt2_a_failing_stage_stops_the_gate_and_propagates(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+    def test_gt2_a_failing_stage_never_reports_green_and_exits_nonzero(
+        self, governed_root: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The other mutation that survived: never returning non-zero."""
-        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
-        check = load_check()
-        calls: list[str] = []
+        """The mutation that survived: never returning non-zero."""
+        declare_steps(governed_root, [
+            {"name": "first", "argv": [sys.executable, "-c", "pass"]},
+            {"name": "second", "argv": [sys.executable, "-c", "raise SystemExit(3)"]},
+        ])
 
-        class Result:
-            def __init__(self, code: int) -> None:
-                self.returncode = code
-
-        def fake_run(command: list[str], **_: object) -> Result:
-            calls.append(command[-1])
-            return Result(3 if len(calls) == 2 else 0)
-
-        monkeypatch.setattr(check.subprocess, "run", fake_run)
-        monkeypatch.setattr(
-            check, "CHECKS", [("first", ["a"]), ("second", ["b"]), ("third", ["c"])]
-        )
-
-        # Explicit argv AND explicit --repo. A bare main() parses sys.argv,
-        # which under pytest is pytest's own command line; and without --repo
-        # the root resolution shells out to git, which the fake run above
-        # would intercept.
-        argv = ["--repo", str(tmp_path)]
-        assert check.main(argv) == 3, "the failing stage's exit code must propagate"
-        assert calls == ["a", "b"], "the gate must stop at the failing stage"
+        assert gate_main(["--repo", str(governed_root)]) == 1
         output = capsys.readouterr().out
         assert "second" in output
         assert "GREEN" not in output
 
-    def test_gt2_all_stages_green_reports_green(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+    def test_gt2_every_applicable_stage_is_attempted(
+        self, governed_root: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
-        check = load_check()
+        """GT-2 reversed on purpose: DG-6/DG-19's accounting is only true if
+        every applicable stage was attempted. Stopping early reports '1 ran'
+        out of three and calls it a verdict."""
+        declare_steps(governed_root, [
+            {"name": "fails", "argv": [sys.executable, "-c", "raise SystemExit(1)"]},
+            {"name": "after-one", "argv": [sys.executable, "-c", "pass"]},
+            {"name": "after-two", "argv": [sys.executable, "-c", "pass"]},
+        ])
 
-        class Result:
-            returncode = 0
+        gate_main(["--repo", str(governed_root)])
 
-        monkeypatch.setattr(check.subprocess, "run", lambda *a, **k: Result())
-        monkeypatch.setattr(check, "CHECKS", [("only", ["x"])])
-        assert check.main(["--repo", str(tmp_path)]) == 0
+        assert "3 step(s) ran" in capsys.readouterr().out
+
+    def test_gt2_all_stages_green_reports_green(
+        self, governed_root: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        declare_steps(governed_root, [
+            {"name": "only", "argv": [sys.executable, "-c", "pass"]}
+        ])
+
+        assert gate_main(["--repo", str(governed_root)]) == 0
         assert "GREEN" in capsys.readouterr().out
 
 

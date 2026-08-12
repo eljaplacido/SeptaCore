@@ -1,62 +1,30 @@
-"""Deterministic check routine — the single verification entry point.
+"""Deterministic check routine -- the single verification entry point.
 
-Every RED/GREEN confirmation in the TDD Iron Rail (AGENTS.md, Article I)
-runs through this script, so humans, CI, and agents all see the same gate.
+Every RED/GREEN confirmation in the TDD Iron Rail (AGENTS.md, Article I) runs
+through this script, so humans, CI, and agents all see the same gate.
 
-Usage: python scripts/check.py
-Exit code 0 = green, non-zero = red.
+It is a shim, deliberately. The gate itself is `septacore.gate` (SPEC-0012),
+and this file exists so the path AGENTS.md and CI name keeps working and keeps
+working *without* an install -- the sys.path line below is what lets the gate
+run from a bare checkout. There were three implementations of "the gate" and
+only one of them honoured a repository's own `.septacore.json`; this one now
+delegates rather than being a fourth opinion (septa-95).
+
+Usage: python scripts/check.py [--repo PATH]
+Exit codes are DG-7's: 0 pass, 1 a blocking step failed, 2 could not measure,
+3 an advisory or ratchet step regressed.
 """
 
 from __future__ import annotations
 
-import argparse
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from septacore.repo import (  # noqa: E402  (path set above so this runs uninstalled)
-    UngovernedRepositoryError,
-    require_governed,
-    resolve_root,
-)
+from septacore.gate import main  # noqa: E402  (path set above so this runs uninstalled)
 
-CHECKS: list[tuple[str, list[str]]] = [
-    ("lint (ruff)", [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
-    ("core memory caps", [sys.executable, "-m", "septacore.memory"]),
-    ("repo map freshness", [sys.executable, "-m", "septacore.repomap", "--check"]),
-    ("spec traceability", [sys.executable, "-m", "septacore.traceability"]),
-    ("skill integrity", [sys.executable, "-m", "septacore.skills"]),
-    ("unit tests", [sys.executable, "-m", "pytest"]),
-]
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the deterministic gate.")
-    parser.add_argument("--repo", default=None, help="repository to govern (PO-2)")
-    args = parser.parse_args(argv)
-
-    root = resolve_root(args.repo)
-    try:
-        # PO-5: a tree the harness was never installed into is NOT MEASURED.
-        require_governed(root)
-    except UngovernedRepositoryError as exc:
-        print(f"[check] NOT MEASURED - {exc}")
-        return 1
-
-    # PO-4: name the governed root before the first stage, so a run against
-    # the wrong tree is visible in line one rather than inferred afterwards.
-    print(f"[check] repository: {root}", flush=True)
-
-    for name, cmd in CHECKS:
-        print(f"[check] {name}: {' '.join(cmd)}", flush=True)
-        result = subprocess.run(cmd, cwd=root, check=False)
-        if result.returncode != 0:
-            print(f"[check] RED - {name} failed (exit {result.returncode})")
-            return result.returncode
-    print("[check] GREEN - all checks passed")
-    return 0
+__all__ = ["main"]
 
 
 if __name__ == "__main__":

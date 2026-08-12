@@ -17,41 +17,15 @@ SPEC-0011's precedence.
 from __future__ import annotations
 
 import argparse
-import subprocess
-import sys
 from pathlib import Path
 
 from septacore import gate, memory, repomap, skills, traceability
 from septacore.beads import BeadsLedger, _format, default_ledger_path
 from septacore.repo import UngovernedRepositoryError, require_governed, resolve_root
 
-# PO-7: the stages the gate runs, as (name, module-or-args). Kept in step
-# with scripts/check.py by a test, so the two entry points cannot diverge.
-GATE_STAGES: list[tuple[str, list[str]]] = [
-    ("lint (ruff)", ["-m", "ruff", "check", "src", "tests", "scripts"]),
-    ("core memory caps", ["-m", "septacore.memory"]),
-    ("repo map freshness", ["-m", "septacore.repomap", "--check"]),
-    ("spec traceability", ["-m", "septacore.traceability"]),
-    ("skill integrity", ["-m", "septacore.skills"]),
-    ("unit tests", ["-m", "pytest"]),
-]
-
 
 def _ledger(root: Path) -> BeadsLedger:
     return BeadsLedger(path=default_ledger_path(root))
-
-
-def _run_gate(root: Path) -> int:
-    for name, args in GATE_STAGES:
-        print(f"[check] {name}", flush=True)
-        result = subprocess.run(
-            [sys.executable, *args], cwd=root, check=False, stdin=subprocess.DEVNULL
-        )
-        if result.returncode != 0:
-            print(f"[check] RED - {name} failed (exit {result.returncode})")
-            return result.returncode
-    print("[check] GREEN - all checks passed")
-    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
