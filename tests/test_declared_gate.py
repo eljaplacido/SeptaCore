@@ -847,9 +847,19 @@ class TestTheGateCanBeAskedWhatItWouldDo:
         )
 
         gate_main(["--repo", str(tmp_path), "--dry-run"])
-        output = capsys.readouterr().out
+        line = next(
+            line for line in capsys.readouterr().out.splitlines()
+            if "WOULD RUN bare" in line
+        )
+        printed = line.split(": ", 1)[1].split(" ", 1)[0]
 
-        assert str(Path(sys.executable).parent) in output, "argv[0] was not resolved"
+        # NOT compared against sys.executable: PATH may resolve a DIFFERENT
+        # interpreter than the one running the suite, which is the case on CI
+        # and is why the first form of this test passed locally by
+        # coincidence. What DG-16 requires is that the bare name was resolved
+        # at all.
+        assert Path(printed).is_absolute(), f"argv[0] was not resolved: {printed}"
+        assert printed != Path(sys.executable).name
 
     def test_dg24_the_interpreter_and_cwd_are_named(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
