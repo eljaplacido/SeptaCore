@@ -106,6 +106,26 @@ def missing_markers(root: Path) -> list[str]:
     return [marker for marker in GOVERNED_MARKERS if not (root / marker).exists()]
 
 
+def _exists_exactly(root: Path, relative: str) -> bool:
+    """PO-14: does this path exist under exactly this name?
+
+    `Path.exists()` asks the filesystem, and NTFS answers a different question
+    than the harness is asking: `agents.md`, `.Beads/` and `.SEPTACORE.JSON`
+    all satisfy it. Each component is therefore compared against the name the
+    directory actually reports.
+    """
+    current = root
+    for part in Path(relative).parts:
+        try:
+            names = {entry.name for entry in current.iterdir()}
+        except OSError:
+            return False
+        if part not in names:
+            return False
+        current = current / part
+    return True
+
+
 def require_governed(root: Path) -> None:
     """PO-5/PO-13: refuse to report on a repository the harness was never
     installed into.
@@ -113,7 +133,7 @@ def require_governed(root: Path) -> None:
     A shared filename is a coincidence; an artifact the harness writes is a
     decision. Only the second is proof.
     """
-    if any((root / marker).exists() for marker in INSTALLED_MARKERS):
+    if any(_exists_exactly(root, marker) for marker in INSTALLED_MARKERS):
         return
     raise UngovernedRepositoryError(
         f"{root} carries none of {', '.join(INSTALLED_MARKERS)} - the harness "

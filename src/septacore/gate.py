@@ -47,6 +47,11 @@ DEFAULT_TIMEOUT = 1800.0
 PROBE_TIMEOUT = 60.0
 # DG-17: the outcomes a declared exit_map may name.
 OUTCOMES = frozenset({"passed", "failed", "could-not-measure", "regressed"})
+# DG-21: every key the gate acts on. Anything else is either a typo or a
+# feature that does not exist, and both must be said out loud.
+KNOWN_STEP_KEYS = frozenset({
+    "name", "argv", "cwd", "kind", "requires", "exit_map", "timeout",
+})
 
 # DG-9: extensions worth naming in the census. A language present here with
 # no blocking step touching it is reported, never silently ignored.
@@ -134,14 +139,17 @@ class GateReport:
         return [r for r in self.results if r.status == "could-not-measure"]
 
     def exit_code(self) -> int:
-        """DG-5/DG-7: the contract, in precedence order."""
+        """DG-5/DG-7/DG-22: the contract, in precedence order."""
+        # DG-22: a real RED first. "Your code is wrong" is both more certain
+        # and more actionable than "something else could not be checked", and
+        # reporting the weaker fact hides the stronger one.
+        for result in self.results:
+            if result.status == "failed" and result.step.kind == "blocking":
+                return EXIT_FAILED
         if any(r.status == "could-not-measure" for r in self.results):
             return EXIT_COULD_NOT_MEASURE
         if not self.ran:
             return EXIT_COULD_NOT_MEASURE
-        for result in self.results:
-            if result.status == "failed" and result.step.kind == "blocking":
-                return EXIT_FAILED
         if any(r.status == "failed" for r in self.results):
             return EXIT_REGRESSED
         # DG-17: a wrapped gate's own "advisory grew" survives the wrapping.
@@ -225,13 +233,44 @@ def load_steps(root: Path) -> list[Step]:
 
     steps: list[Step] = []
     for index, raw in enumerate(raw_steps):
+        # DG-21: a declaration the gate half-understands is worse than one it
+        # rejects. A rejected declaration is fixed in a minute; a
+        # half-understood one produces a verdict.
+        if not isinstance(raw, dict):
+            raise DeclarationError(f"step {index} must be an object, not {type(raw).__name__}")
+        unknown = sorted(
+            key for key in raw
+            if key not in KNOWN_STEP_KEYS and not key.startswith("_")
+        )
+        if unknown:
+            raise DeclarationError(
+                f"step {index}: unimplemented key(s) {unknown}. The gate does not "
+                f"act on these, and silently ignoring one is how a step runs with "
+                f"the wrong settings. Known keys: {sorted(KNOWN_STEP_KEYS)}; "
+                f"prefix a key with _ to make it a comment"
+            )
         name = raw.get("name")
         argv = raw.get("argv")
-        if not name or not isinstance(argv, list) or not argv:
-            raise DeclarationError(f"step {index} needs a name and a non-empty argv list")
+        if not isinstance(name, str) or not name:
+            raise DeclarationError(f"step {index}: name must be a non-empty string")
+        if not isinstance(argv, list) or not argv:
+            raise DeclarationError(f"step {name!r}: argv must be a non-empty list")
         if not all(isinstance(part, str) for part in argv):
-            # DG-3: a list, never a shell string.
+            # DG-3: a list of strings, never a shell string and never nested.
             raise DeclarationError(f"step {name!r}: argv must be a list of strings")
+        cwd = raw.get("cwd", ".")
+        if not isinstance(cwd, str):
+            raise DeclarationError(f"step {name!r}: cwd must be a string")
+        requires = raw.get("requires", ())
+        if isinstance(requires, str) or not isinstance(requires, (list, tuple)):
+            # A string here becomes one required path PER CHARACTER, so the
+            # step is permanently NOT APPLICABLE while looking declared.
+            raise DeclarationError(
+                f"step {name!r}: requires must be a list of paths, not "
+                f"{type(requires).__name__}"
+            )
+        if not all(isinstance(path, str) for path in requires):
+            raise DeclarationError(f"step {name!r}: requires must be a list of strings")
         kind = raw.get("kind", "blocking")
         if kind not in KINDS:
             raise DeclarationError(f"step {name!r}: kind must be one of {sorted(KINDS)}")
@@ -253,9 +292,9 @@ def load_steps(root: Path) -> list[Step]:
         steps.append(Step(
             name=name,
             argv=tuple(argv),
-            cwd=raw.get("cwd", "."),
+            cwd=cwd,
             kind=kind,
-            requires=tuple(raw.get("requires", ())),
+            requires=tuple(requires),
             exit_map=exit_map,
             timeout=float(timeout),
         ))

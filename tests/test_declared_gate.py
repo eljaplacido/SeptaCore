@@ -671,3 +671,87 @@ class TestNoStepRunsUnbounded:
 
         assert DEFAULT_TIMEOUT is not None and DEFAULT_TIMEOUT > 0
         assert Step("plain", tuple(OK)).timeout == DEFAULT_TIMEOUT
+
+
+class TestADeclarationIsValidated:
+    """SPEC-0012 DG-21/DG-22, beads septa-101, 102, 104, 107.
+
+    A declaration the gate half-understands is worse than one it rejects. A
+    rejected declaration is fixed in a minute; a half-understood one produces
+    a verdict.
+    """
+
+    @staticmethod
+    def _raises(root: Path, step: object) -> str:
+        (root / ".septacore.json").write_text(
+            json.dumps({"steps": [step]}), encoding="utf-8"
+        )
+        with pytest.raises(DeclarationError) as raised:
+            load_steps(root)
+        return str(raised.value)
+
+    def test_dg21_requires_as_a_string_is_refused(self, tmp_path: Path) -> None:
+        """It became ('t','e','s','t','s') -- five paths that never exist -- so
+        the step was permanently NOT APPLICABLE while looking declared."""
+        message = self._raises(
+            tmp_path, {"name": "tests", "argv": ["x"], "requires": "tests"}
+        )
+
+        assert "requires" in message
+
+    def test_dg21_a_step_that_is_not_an_object_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        assert self._raises(tmp_path, ["not", "a", "step"])
+
+    def test_dg21_a_null_argv_is_refused(self, tmp_path: Path) -> None:
+        assert self._raises(tmp_path, {"name": "x", "argv": None})
+
+    def test_dg21_a_nested_list_in_argv_is_refused(self, tmp_path: Path) -> None:
+        assert self._raises(tmp_path, {"name": "x", "argv": ["a", ["b"]]})
+
+    def test_dg21_a_cwd_that_is_not_a_string_is_refused(self, tmp_path: Path) -> None:
+        assert self._raises(tmp_path, {"name": "x", "argv": ["a"], "cwd": 7})
+
+    def test_dg21_an_unimplemented_key_is_refused(self, tmp_path: Path) -> None:
+        """`env` is the first key an adopter reaches for. It was accepted and
+        silently discarded, so the step ran with the wrong environment and the
+        gate called the result authoritative."""
+        message = self._raises(
+            tmp_path, {"name": "x", "argv": ["a"], "env": {"KEY": "value"}}
+        )
+
+        assert "env" in message
+
+    def test_dg21_a_comment_key_is_allowed(self, tmp_path: Path) -> None:
+        """The declarations already in the field carry `_comment` keys, and
+        JSON has no comment syntax. Refusing them would punish documentation."""
+        declare(tmp_path, [{
+            "name": "x", "argv": list(OK),
+            "_comment": "why this step exists",
+            "_note": "and another",
+        }])
+
+        assert [s.name for s in load_steps(tmp_path)] == ["x"]
+
+    def test_dg22_a_blocking_failure_outranks_could_not_measure(
+        self, tmp_path: Path
+    ) -> None:
+        """A single missing tool used to mask a genuine RED and report it as
+        'nothing was checked'."""
+        report = run(tmp_path, [
+            Step("real-failure", tuple(FAIL)),
+            Step("missing-tool", ("definitely-not-a-real-executable-xyz",)),
+        ])
+
+        assert report.exit_code() == EXIT_FAILED
+
+    def test_dg22_could_not_measure_still_wins_when_nothing_failed(
+        self, tmp_path: Path
+    ) -> None:
+        report = run(tmp_path, [
+            Step("fine", tuple(OK)),
+            Step("missing-tool", ("definitely-not-a-real-executable-xyz",)),
+        ])
+
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE

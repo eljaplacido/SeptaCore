@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-46, septa-36, septa-92
+- **Beads:** septa-46, septa-36, septa-80, septa-92
 - **Traces to:** ADR-0006 (single-repository spine), AGENTS.md Article I (the
   gate is the only oracle), SPEC-0010 (the gate's own contract)
 
@@ -123,6 +123,18 @@ their own checkout.
   writes is a *decision*. Resolution may still use the generic markers to find
   where a project's root is — that is a different question from whether the
   harness was ever installed into it.
+
+- **PO-14 (Unwanted):** If a path matches a governed marker only because the
+  filesystem is case-insensitive, then it shall not count. A marker shall match
+  the name on disk exactly.
+
+  `Path.exists()` answers the filesystem's question, not the harness's. On
+  NTFS — and on a default macOS volume — a directory containing `agents.md`,
+  `Specs/` or `.Beads/` satisfies every marker test, so a repository can be
+  claimed as governed by a file whose name merely resembles one. The same
+  mechanism would let `.SEPTACORE.JSON` prove installation under PO-13.
+
+  This is the filesystem's answer to a different question than the one asked.
 
 ### The operator-facing surface
 
