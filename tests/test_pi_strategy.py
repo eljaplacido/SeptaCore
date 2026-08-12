@@ -341,7 +341,7 @@ class TestEndToEnd:
         (tmp_path / "history").mkdir()
         strategy = PiStrategy(repo_root=tmp_path, env=TEST_ENV)
         assert strategy.config.provider == "opencode-go"
-        assert strategy.config.model == "glm-5"
+        assert strategy.config.model == "deepseek-v4-pro"
 
     def test_mc2_strategy_honours_environment_override(self, tmp_path: Path) -> None:
         (tmp_path / "history").mkdir()

@@ -11,7 +11,7 @@
   like dead code here can be load-bearing there.
 - Remote: https://github.com/eljaplacido/SeptaCore (gh CLI authenticated).
 - Providers: subscription and local, not per-token APIs. Default is
-  `opencode-go`/`glm-5`; override with `SEPTACORE_PROVIDER`/`SEPTACORE_MODEL`
+  `opencode-go`/`deepseek-v4-pro`; override with `SEPTACORE_PROVIDER`/`SEPTACORE_MODEL`
   (SPEC-0005). Local GX10 box registers as a custom provider with a `baseUrl`
   in `~/.pi/agent/models.json`.
 - Working style: build the harness progressively, strictly by blueprint

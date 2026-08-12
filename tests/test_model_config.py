@@ -19,10 +19,10 @@ from septacore.strategies import (
 
 class TestResolution:
     def test_mc1_defaults_are_opencode_go(self) -> None:
-        assert (DEFAULT_PROVIDER, DEFAULT_MODEL) == ("opencode-go", "glm-5")
+        assert (DEFAULT_PROVIDER, DEFAULT_MODEL) == ("opencode-go", "deepseek-v4-pro")
         config = resolve_model_config(env={})
         assert config.provider == "opencode-go"
-        assert config.model == "glm-5"
+        assert config.model == "deepseek-v4-pro"
 
     def test_mc2_environment_overrides_defaults(self) -> None:
         config = resolve_model_config(

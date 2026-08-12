@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-12
+- **Beads:** septa-12, septa-90
 - **Traces to:** SPEC-0003 (PiStrategy), ADR-0001 (shell and provider are
   interchangeable; intelligence lives in repository files)
 
@@ -19,14 +19,18 @@ the subprocess starts, naming the exact environment variable.
 
 ## Decision
 
-The default is **`opencode-go` / `glm-5`**: a subscription provider with
-reasoning-capable models and a 200K context, usable unattended with a single
-API key (unlike Copilot's interactive OAuth).
+The default is **`opencode-go` / `deepseek-v4-pro`**: a subscription provider
+with reasoning-capable models and a 200K context, usable unattended with a
+single API key (unlike Copilot's interactive OAuth). The model within the
+provider is evidence-based (ADR-0005, Decision 3): in the measured six-model
+screen at a 900s deadline, `deepseek-v4-pro` matched `glm-5.2` accuracy
+(11/12) at half the shadow cost ($0.5956 vs $1.1668), and the `glm-5.2`
+route stalled the full 300s returning 0 tokens on 2 of 2 recorded runs.
 
 ## Requirements (EARS)
 
 - **MC-1 (Ubiquitous):** The default provider shall be `opencode-go` and the
-  default model `glm-5`.
+  default model `deepseek-v4-pro`.
 - **MC-2 (Ubiquitous):** Configuration shall resolve in strict precedence:
   an explicit argument, then `SEPTACORE_PROVIDER` / `SEPTACORE_MODEL`, then
   the defaults.
