@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-2 (this spec), septa-4 (implementation), septa-81
+- **Beads:** septa-2 (this spec), septa-4 (implementation), septa-81, septa-127
 - **Traces to:** ADR-0001 (local Git-bound issue tracking, no external APIs)
 
 ## Motivation
@@ -37,6 +37,31 @@ One JSON object per line. Fields: `id`, `type` (bug|epic|feature|task|chore),
   file unmodified.
 - **BL-7 (Unwanted):** If a created bead references an unknown dependency,
   then the ledger shall raise an error and leave the file unmodified.
+- **BL-10 (Unwanted):** If two writes to the ledger overlap, then neither
+  shall be lost and the file shall never be left partially written.
+
+  Measured, and it is reachable in exactly the workflow this harness is built
+  for. Six concurrent `septacore create` calls against one ledger produced
+  **four beads, two of them printing `created septa-4`**, with one write
+  silently overwritten — every caller exited 0 and reported success:
+
+  ```
+  created septa-4: conc2     <- lost
+  created septa-4: conc1
+  created septa-6: conc4
+  created septa-5: conc3
+  ```
+
+  `create` is a read-modify-write and Article IV makes it the *only* sanctioned
+  path, so an agent fleet logging discovered work loses some of it and nothing
+  says so. A ledger that drops entries under concurrency is worse than one that
+  refuses, because the loss is invisible.
+
+  Two mechanisms, both stdlib and cross-platform: an exclusive-create lock file
+  serialises the read-modify-write, and the write itself goes to a temporary
+  file replaced atomically, so a process killed mid-write leaves the previous
+  ledger intact rather than a truncated one.
+
 - **BL-9 (Unwanted):** If the ledger file does not exist, then every command
   shall report that it could not measure and name the path, never raise
   `FileNotFoundError`. A repository that has not adopted the ledger is a

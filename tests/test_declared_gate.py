@@ -1060,3 +1060,51 @@ class TestDG14ThroughTheRealEntryPoint:
 
         declare(tmp_path, [{"name": "x", "argv": list(OK)}])
         assert run(tmp_path, load_steps(tmp_path)).declared is True
+
+
+class TestReadingTheDeclarationIsFallible:
+    """SPEC-0012 DG-25, bead septa-127."""
+
+    def test_dg25_a_top_level_array_is_a_declaration_error(
+        self, tmp_path: Path
+    ) -> None:
+        """`payload.get("steps")` on a list raised AttributeError, and the exit
+        code said a blocking step failed."""
+        (tmp_path / ".septacore.json").write_text(
+            '[{"name": "a", "argv": ["x"]}]', encoding="utf-8"
+        )
+
+        with pytest.raises(DeclarationError):
+            load_steps(tmp_path)
+
+    @pytest.mark.parametrize("payload", ["null", "42", '"hello"', "[]"])
+    def test_dg25_any_non_object_top_level_is_refused(
+        self, tmp_path: Path, payload: str
+    ) -> None:
+        (tmp_path / ".septacore.json").write_text(payload, encoding="utf-8")
+
+        with pytest.raises(DeclarationError):
+            load_steps(tmp_path)
+
+    def test_dg25_an_undecodable_declaration_is_refused(self, tmp_path: Path) -> None:
+        """PowerShell's Out-File and > default to UTF-16LE on Windows, so this
+        is what an operator gets from `'{...}' | Out-File .septacore.json`."""
+        # encode("utf-16") includes the BOM, which is what PowerShell writes.
+        # Without it the bytes happen to be valid UTF-8 (interleaved nulls) and
+        # fail as invalid JSON instead -- still a DeclarationError, but a
+        # different and much less helpful message.
+        (tmp_path / ".septacore.json").write_bytes('{"steps": []}'.encode("utf-16"))
+
+        with pytest.raises(DeclarationError, match="decode"):
+            load_steps(tmp_path)
+
+    def test_dg25_the_gate_reports_it_rather_than_crashing(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.gate import main as gate_main
+
+        (tmp_path / ".beads").mkdir()
+        (tmp_path / ".septacore.json").write_bytes('{"steps": []}'.encode("utf-16"))
+
+        assert gate_main(["--repo", str(tmp_path)]) == EXIT_COULD_NOT_MEASURE
+        assert "NOT MEASURED" in capsys.readouterr().out

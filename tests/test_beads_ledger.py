@@ -177,3 +177,55 @@ class TestSetStatus:
         with pytest.raises(ValueError, match="status"):
             ledger.set_status("septa-2", "abandoned")
         assert ledger.path.read_text(encoding="utf-8") == before
+
+
+class TestConcurrentWrites:
+    """BL-10, bead septa-127.
+
+    Six concurrent `septacore create` calls produced four beads, two of them
+    allocated septa-4, one lost with exit 0. Article IV makes create the only
+    sanctioned write path, so an agent fleet logging discovered work loses some
+    of it and nothing says so.
+    """
+
+    def test_bl10_concurrent_creates_do_not_lose_beads(self, tmp_path: Path) -> None:
+        import concurrent.futures
+
+        from septacore.beads import BeadsLedger
+
+        path = tmp_path / ".beads" / "issues.jsonl"
+        path.parent.mkdir()
+        path.write_text("", encoding="utf-8")
+
+        def add(n: int) -> None:
+            BeadsLedger(path=path).create(
+                type="task", title=f"concurrent {n}", provenance="bl-10"
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(add, range(8)))
+
+        beads = BeadsLedger(path=path).load()
+        assert len(beads) == 8, f"beads were lost: {[b.id for b in beads]}"
+        assert len({b.id for b in beads}) == 8, "two beads share an id"
+
+    def test_bl10_a_write_is_atomic(self, tmp_path: Path) -> None:
+        """A process killed mid-write must leave the previous ledger intact,
+        not a truncated one. The write goes to a temporary file and is replaced
+        in one step, so no reader ever sees a half-written ledger."""
+        from septacore.beads import BeadsLedger
+
+        path = tmp_path / ".beads" / "issues.jsonl"
+        path.parent.mkdir()
+        path.write_text("", encoding="utf-8")
+        ledger = BeadsLedger(path=path)
+        ledger.create(type="task", title="first", provenance="bl-10")
+        before = path.read_text(encoding="utf-8")
+
+        import unittest.mock
+
+        with unittest.mock.patch("os.replace", side_effect=OSError("killed")):
+            with pytest.raises(OSError):
+                ledger.create(type="task", title="second", provenance="bl-10")
+
+        assert path.read_text(encoding="utf-8") == before, "the ledger was damaged"

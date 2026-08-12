@@ -144,7 +144,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     traceability = Traceability(root=Path(args.root).resolve())
-    total = len(traceability.requirements())
+    # TR-9: the guard must enclose the FIRST read, not only the second. This
+    # count was taken outside the try below, so a single non-UTF-8 byte in a
+    # specification raised straight out of the stage.
+    try:
+        total = len(traceability.requirements())
+    except UndecodableFile as exc:
+        print(f"[traceability] RED - {exc}")
+        return 1
     if total == 0:
         # GT-6: "0/0 verified" is an absence reported as a success.
         print("[traceability] NOT MEASURED - no EARS requirements declared in specs/")

@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-101, septa-102, septa-104, septa-107, septa-111, septa-112, septa-113, septa-114, septa-115
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-101, septa-102, septa-104, septa-107, septa-111, septa-112, septa-113, septa-114, septa-115, septa-127
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -153,6 +153,28 @@ convention.
   The resolved argv is the point rather than the declared one: `npm` and
   `npm.CMD` are different answers to "what will run here" (DG-16), and the
   interpreter line is what makes DG-10 checkable before rather than after.
+
+### Reading the declaration is itself fallible
+
+- **DG-25 (Unwanted):** If `.septacore.json` cannot be read as a JSON object —
+  because it is not decodable text, or its top level is an array, a string, a
+  number or null — then the gate shall report *could not measure* naming the
+  file, never raise and never report RED.
+
+  DG-21 validates the *steps*; nothing validated the document around them, so
+  two shapes an operator plausibly produces escaped as tracebacks:
+
+  - **A bare array of steps.** `payload.get("steps")` on a list raises
+    `AttributeError`, and the exit code was 1 — *a blocking step failed* —
+    when the truth is that the gate could not read its own configuration.
+  - **A file PowerShell wrote.** `Out-File` and `>` default to UTF-16LE on
+    Windows, so `'{...}' | Out-File .septacore.json` produces a file the gate
+    cannot decode. Through `scripts/check.py` that was a `UnicodeDecodeError`
+    traceback; through the CLI it was swallowed into a bare RED.
+
+  The rule DG-15 states for steps applies to the declaration too: the gate must
+  not crash on the repository it is verifying, and *I could not read your
+  configuration* is a different answer from *your code is wrong*.
 
 ### A declaration is validated, not interpreted
 
