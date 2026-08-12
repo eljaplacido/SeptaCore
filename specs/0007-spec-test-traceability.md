@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-10, septa-110
+- **Beads:** septa-10, septa-110, septa-127
 - **Traces to:** ADR-0003 (Level 1 quality anchors), AGENTS.md Article I
   (coverage theater is forbidden), Article III (code traceable to a spec)
 
@@ -74,6 +74,12 @@ fundamental property first: that the requirement is not simply forgotten.
   for a file that does not *parse* and left the file that does not *decode*,
   which raises `UnicodeDecodeError` out of the stage instead — a crash where a
   diagnostic belongs.
+
+  **The guard was then placed below the call that raises.** `main` counted the
+  requirements *before* entering the `try`, so the very first read of `specs/`
+  bypassed it and a single Latin-1 byte in a specification still produced a
+  traceback. A requirement written to turn a crash into a diagnostic is not
+  satisfied by a handler the crash never reaches.
 
 ## Residual weakness, stated rather than implied
 

@@ -94,3 +94,23 @@ class TestTheLedgerIsAbsentNotBroken:
         output = capsys.readouterr().out
         assert "septacore init" in output
         assert "NOT MEASURED" in output
+
+
+class TestTheGuardIsReachable:
+    """TR-9's placement, bead septa-127.
+
+    The handler sat below the call that raises: main() counted requirements
+    before entering the try, so the first read of specs/ bypassed it entirely.
+    """
+
+    def test_tr9_an_undecodable_spec_is_reported_not_raised(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "specs" / "0001-x.md").write_bytes(
+            b"- **AA-1 (Ubiquitous):** caf\xe9 au lait."
+        )
+
+        assert traceability_main(["--root", str(tmp_path)]) == 1
+        assert "0001-x.md" in capsys.readouterr().out

@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
-from collections.abc import Sequence
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +21,15 @@ from typing import Any
 
 VALID_STATUSES = frozenset({"ready", "in_progress", "blocked", "closed"})
 VALID_TYPES = frozenset({"bug", "epic", "feature", "task", "chore"})
+
+
+# BL-10: how long to wait for another writer, and how often to look.
+LOCK_TIMEOUT = 10.0
+LOCK_POLL = 0.01
+
+
+class LedgerBusy(RuntimeError):
+    """BL-10: another process holds the ledger lock."""
 
 
 class LedgerNotFound(RuntimeError):
@@ -119,39 +131,43 @@ class BeadsLedger:
             raise ValueError(f"invalid type {type!r}; expected one of {sorted(VALID_TYPES)}")
         if not provenance:
             raise ValueError("provenance is mandatory (AGENTS.md, Article IV)")
-        beads = self.load()
-        known_ids = {b.id for b in beads}
-        unknown = [d for d in deps if d not in known_ids]
-        if unknown:
-            raise ValueError(f"unknown dependencies: {', '.join(unknown)}")
-        bead = Bead(
-            id=self._next_id(beads),
-            type=type,
-            title=title,
-            priority=priority,
-            status="ready",
-            deps=tuple(deps),
-            provenance=provenance,
-            created=created or datetime.now(timezone.utc).date().isoformat(),
-        )
-        self._write(beads + [bead])
+        # BL-10: read, allocate and write under one lock. Allocating the id
+        # outside it is what let two callers both take septa-4.
+        with self._exclusive():
+            beads = self.load()
+            known_ids = {b.id for b in beads}
+            unknown = [d for d in deps if d not in known_ids]
+            if unknown:
+                raise ValueError(f"unknown dependencies: {', '.join(unknown)}")
+            bead = Bead(
+                id=self._next_id(beads),
+                type=type,
+                title=title,
+                priority=priority,
+                status="ready",
+                deps=tuple(deps),
+                provenance=provenance,
+                created=created or datetime.now(timezone.utc).date().isoformat(),
+            )
+            self._write(beads + [bead])
         return bead
 
     def set_status(self, bead_id: str, status: str) -> Bead:
         """BL-5/BL-6: persist a status transition, preserving other records."""
         if status not in VALID_STATUSES:
             raise ValueError(f"invalid status {status!r}; expected one of {sorted(VALID_STATUSES)}")
-        beads = self.load()
-        if bead_id not in {b.id for b in beads}:
-            raise KeyError(bead_id)
-        updated_bead: Bead | None = None
-        updated_list: list[Bead] = []
-        for bead in beads:
-            if bead.id == bead_id:
-                bead = replace(bead, status=status)
-                updated_bead = bead
-            updated_list.append(bead)
-        self._write(updated_list)
+        with self._exclusive():  # BL-10
+            beads = self.load()
+            if bead_id not in {b.id for b in beads}:
+                raise KeyError(bead_id)
+            updated_bead: Bead | None = None
+            updated_list: list[Bead] = []
+            for bead in beads:
+                if bead.id == bead_id:
+                    bead = replace(bead, status=status)
+                    updated_bead = bead
+                updated_list.append(bead)
+            self._write(updated_list)
         assert updated_bead is not None
         return updated_bead
 
@@ -161,8 +177,61 @@ class BeadsLedger:
         return f"{self.id_prefix}-{max(numbers, default=0) + 1}"
 
     def _write(self, beads: list[Bead]) -> None:
+        """BL-10: replace the ledger in one step, never truncate it in place.
+
+        A process killed between opening the file and the last write left a
+        half-written ledger. Writing a sibling temporary file and then
+        `os.replace` is atomic on POSIX and on Windows, so a reader sees either
+        the old ledger or the new one and never something in between.
+        """
         text = "\n".join(json.dumps(b.to_record()) for b in beads) + "\n"
-        self.path.write_text(text, encoding="utf-8")
+        temporary = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        temporary.write_text(text, encoding="utf-8")
+        try:
+            os.replace(temporary, self.path)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
+
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """BL-10: serialise the read-modify-write across processes.
+
+        Measured without it: six concurrent `septacore create` calls produced
+        four beads, two allocated the same id, one lost -- and every caller
+        exited 0. Article IV makes create the only sanctioned write path, so an
+        agent fleet loses work and nothing says so.
+
+        An exclusive-create lock file rather than fcntl or msvcrt, because it
+        is one mechanism on both platforms and needs no dependency (ADR-0001).
+        A lock older than the timeout is treated as abandoned, so a crashed
+        process cannot wedge the ledger permanently.
+        """
+        lock = self.path.with_name(f"{self.path.name}.lock")
+        deadline = time.monotonic() + LOCK_TIMEOUT
+        while True:
+            try:
+                os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except FileExistsError:
+                if time.monotonic() > deadline:
+                    try:
+                        stale = time.time() - lock.stat().st_mtime > LOCK_TIMEOUT
+                    except OSError:
+                        stale = False
+                    if stale:
+                        lock.unlink(missing_ok=True)
+                        deadline = time.monotonic() + LOCK_TIMEOUT
+                        continue
+                    raise LedgerBusy(
+                        f"{lock} is held; another write is in progress. Remove "
+                        "it if no other process is running"
+                    ) from None
+                time.sleep(LOCK_POLL)
+        try:
+            yield
+        finally:
+            lock.unlink(missing_ok=True)
 
 
 def default_ledger_path(root: str | Path | None = None) -> Path:

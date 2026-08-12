@@ -244,10 +244,29 @@ def load_steps(root: Path) -> list[Step]:
     if not declaration.is_file():
         return builtin_steps(root)
 
+    # DG-25: reading the declaration is itself fallible. DG-21 validates the
+    # STEPS; nothing validated the document around them, so a bare array and a
+    # file PowerShell wrote (Out-File is UTF-16LE by default) both escaped as
+    # tracebacks -- one of them reported as RED, which says the code is wrong
+    # when the truth is the gate could not read its own configuration.
     try:
-        payload = json.loads(declaration.read_text(encoding="utf-8"))
+        text = declaration.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise DeclarationError(
+            f"{DECLARATION} could not be decoded as UTF-8: {exc}. On Windows, "
+            "PowerShell's Out-File and > write UTF-16LE by default"
+        ) from exc
+    except OSError as exc:
+        raise DeclarationError(f"{DECLARATION} could not be read: {exc}") from exc
+    try:
+        payload = json.loads(text)
     except json.JSONDecodeError as exc:
         raise DeclarationError(f"{DECLARATION} is not valid JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise DeclarationError(
+            f"{DECLARATION} must be a JSON object with a 'steps' key, not "
+            f"{type(payload).__name__}"
+        )
 
     raw_steps = payload.get("steps")
     if not isinstance(raw_steps, list) or not raw_steps:
