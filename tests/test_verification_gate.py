@@ -256,9 +256,11 @@ class TestTheSameGateEverywhere:
         """Creating the environment is not enough: the install and the gate
         must both go through it, or the gate resolves an empty venv."""
         workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        # Only invocations, never prose: the workflow's own header comment
+        # names scripts/check.py while explaining the same-gate invariant.
         gate_lines = [
             line for line in workflow.splitlines()
-            if "scripts/check.py" in line
+            if "scripts/check.py" in line and line.lstrip().startswith("run:")
         ]
 
         assert gate_lines, "CI does not run the gate at all"
