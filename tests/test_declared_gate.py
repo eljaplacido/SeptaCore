@@ -913,3 +913,64 @@ class TestTheGateCanBeAskedWhatItWouldDo:
 
         assert step_seconds >= 0.2, f"the step's own time is missing: {line}"
         assert overhead_ms < 500, f"harness overhead exceeded the budget: {line}"
+
+
+class TestTheGuardsActuallyGuard:
+    """The three mutants that survived the first catalog run (SPEC-0008).
+
+    Each of these rules was already "bound to a test", and each mutant proved
+    the binding was on the outcome rather than on the rule. DG-8's `which`
+    guard and DG-15's cwd check are both subsumed by the OSError catch -- delete
+    either and the STATUS is identical, because the launch fails and is caught.
+    What they actually buy is that no launch is attempted at all, and nothing
+    asserted that.
+    """
+
+    def test_dg8_a_missing_executable_is_never_launched(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import subprocess as sub
+
+        from septacore import gate as gate_module
+
+        def forbidden(*args: object, **kwargs: object) -> None:
+            raise AssertionError(f"the gate tried to launch {args!r}")
+
+        monkeypatch.setattr(gate_module.subprocess, "run", forbidden)
+
+        report = run(tmp_path, [Step("gone", ("definitely-not-a-real-exe-xyz",))])
+
+        assert report.results[0].status == "could-not-measure"
+        assert sub is not None  # the import is the point of the monkeypatch
+
+    def test_dg15_a_missing_cwd_is_never_launched(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from septacore import gate as gate_module
+
+        def forbidden(*args: object, **kwargs: object) -> None:
+            raise AssertionError(f"the gate tried to launch {args!r}")
+
+        monkeypatch.setattr(gate_module.subprocess, "run", forbidden)
+
+        report = run(tmp_path, [Step("moved", tuple(OK), cwd="gone")])
+
+        assert report.results[0].status == "could-not-measure"
+
+    def test_dg23_the_overhead_is_measured_rather_than_reported_as_zero(
+        self, tmp_path: Path
+    ) -> None:
+        """Every earlier DG-23 assertion was satisfied by "always return 0.0":
+        `overhead < wall`, `overhead < 0.5` and `overhead_ms < 500` are all
+        true of zero. Walking a real tree costs real time, so the measurement
+        must be strictly positive."""
+        for i in range(40):
+            package = tmp_path / f"pkg{i}"
+            package.mkdir()
+            for j in range(25):
+                (package / f"m{j}.py").write_text("x = 1\n", encoding="utf-8")
+
+        report = run(tmp_path, [Step("quick", tuple(OK))])
+
+        assert report.overhead_seconds > 0.0, "overhead was reported as zero"
+        assert report.overhead_seconds < 0.5

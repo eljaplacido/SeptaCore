@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from septacore import adopt, gate, memory, repomap, skills, traceability
+from septacore import adopt, gate, memory, mutation, repomap, skills, traceability
 from septacore.beads import BeadsLedger, LedgerNotFound, _format, default_ledger_path
 from septacore.repo import UngovernedRepositoryError, require_governed, resolve_root
 
@@ -50,6 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("memory", "validate core memory"),
         ("trace", "specification traceability"),
         ("skills", "skill integrity"),
+        ("mutants", "run the mutant catalog over the honesty rules"),
     ):
         sub.add_parser(name, help=helptext, parents=[shared])
 
@@ -119,6 +120,10 @@ def main(argv: list[str] | None = None) -> int:
             return traceability.main(root_arg)
         if args.command == "skills":
             return skills.main(root_arg)
+        if args.command == "mutants":
+            # MU-7: a separate command, never a default gate stage. A check
+            # that adds minutes to every local run gets bypassed.
+            return mutation.main(["--repo", str(root)])
         if args.command == "map":
             return repomap.main([*root_arg, "--write" if args.write else "--check"])
         if args.command in {"ready", "list"}:

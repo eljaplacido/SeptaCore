@@ -21,6 +21,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - `cli` - The `septacore` console entry point (SPEC-0011, PO-7..PO-10).
 - `gate` - The declared gate (SPEC-0012).
 - `memory` - Bounded curated core memory (SPEC-0002, Plane 3 Level 1 tier).
+- `mutation` - The mutation gate (SPEC-0008).
 - `repo` - Governed-repository resolution (SPEC-0011).
 - `repomap` - Deterministic repository map (SPEC-0006).
 - `skills` - Skill integrity gate (SPEC-0010, GT-4/GT-5).
@@ -36,6 +37,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - SPEC-0005 - Provider and Model Configuration
 - SPEC-0006 - Deterministic Repository Map
 - SPEC-0007 - Specification-to-Test Traceability
+- SPEC-0008 - The Mutation Gate
 - SPEC-0009 - The NOOA Agent Kernel
 - SPEC-0010 - The Verification Gate and Skill Integrity
 - SPEC-0011 - Portable Operation
