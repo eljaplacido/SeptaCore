@@ -59,11 +59,43 @@ count and nothing is a matter of opinion.
 | **P-3** | **Installed-ness is never inferred from a shared filename** | `require_governed` keys on an artifact only SeptaCore creates, not `AGENTS.md` | septa-92 |
 | **P-4** | **Adoption is one command** that wraps the incumbent gate, never overwrites an existing `AGENTS.md`, and refuses a declaration that would pass vacuously | `septacore init --dry-run` on both target repos, then a run | septa-94 |
 | **P-5** | **No confident falsehoods on a foreign repo** | repo map cannot emit invented content and exit 0; marker matching is case-correct; a missing ledger reports NOT MEASURED rather than crashing | septa-79, septa-80, septa-81 |
-| **P-6** | **Overhead is bounded by a test, not an aspiration** | gate overhead (wall clock minus the sum of step durations) under 500 ms at any repository size, asserted in the suite | septa-84 |
+| **P-6** | **Overhead is bounded by a test, not an aspiration** | gate overhead (wall clock minus the sum of step durations) under 500 ms at any repository size, asserted in the suite | septa-113 |
 | **P-7** | **Proof by adoption** | both target repos green under one command, each **wrapping** its own incumbent gate, census naming every language, no false RED and no false GREEN | septa-56, septa-74 |
+| **P-8** | **A wrapped gate's exit contract survives the wrapping** | a declared step can map a child's exit codes onto the four states, instead of flattening every non-zero to RED | septa-111 |
+| **P-9** | **First contact neither executes nor mutates the repository** | `--dry-run` prints the resolved argv, cwd and interpreter of every applicable step and runs nothing | septa-114, septa-108 |
+| **P-10** | **The summary's arithmetic closes** | attempted = ran + not-applicable + could-not-measure, all three printed | septa-115 |
+| **P-11** | **No step runs unbounded** | every step carries a wall-clock timeout; a hung suite yields a verdict, not a hang | septa-112 |
 
-P-2 landed with this ADR. The remaining six are the whole of harness
-development.
+P-2 landed with this ADR. The rest are the whole of harness development.
+
+**Amendment, 2026-08-12 (same day).** P-8 through P-11 were added, and P-6's
+bead corrected, after an adversarial audit against the two target repositories
+found four criteria missing and one mis-mapped. The corrections are recorded
+rather than quietly applied, because the original list was written from the
+same inside-the-harness vantage this ADR's Context section identifies as the
+standing failure mode — and it made exactly that error:
+
+- **P-6 cited septa-84, which is the wrong bead.** septa-84 is the run-record's
+  overhead *reporting* feature. The criterion needs a suite assertion, and
+  `StepResult` carries no duration at all, so as originally written P-6 was
+  not merely unmet but inexpressible. Re-mapped to septa-113.
+- **P-8 is the one that matters most, and its absence was self-inflicted.**
+  Measured: a declaration wrapping a child that exits `2` renders
+  `[check] RED - verify (exit 2)` and the gate exits 1. So wrapping
+  `climatenews`'s `scripts/verify.sh` **flattens the exact four-value contract
+  DG-7 was adopted from**. The harness borrowed that contract and then destroys
+  it in the one operation — wrapping an incumbent — that P-7 exists to prove.
+  It must land before septa-94, or `init` will emit a broken wrapper by
+  construction.
+- **P-10 and P-11** are small and were simply not thought of: the summary line
+  prints `0 step(s) ran, 0 not applicable` for a run that attempted two steps
+  (could-not-measure is in neither bucket), and no step carries a timeout at
+  any layer, so a hung suite hangs the gate forever — after PS-14, which was a
+  nine-minute hang with zero bytes.
+
+Four of the six additions are hours of work, not days, so the plateau moved
+outward by less than it appears. That it moved at all is the evidence for
+Decision 3.
 
 ## Decision 2 — What is explicitly *not* in the plateau
 
@@ -147,6 +179,23 @@ honesty rules — DG-4, DG-5, DG-7, DG-8, DG-10…DG-13, GT-6 — every one of w
 is now bound to a test, rather than on SeptaCore's mutation score. `climatenews`
 already has a better gate than SeptaCore's built-ins, with its own four-value
 exit contract; wrapping it borrows its rigour rather than replacing it.
+
+**That defence is weaker than it reads, and the repository's own record is the
+counter-evidence.** The audit put it precisely: *the honesty rules the plateau
+leans on are the rules that keep failing, and they fail in the direction of
+green.* On the day this ADR was written, DG-4, DG-5 and DG-6 were all bound to
+tests and still combined to print GREEN over one of `council`'s eleven gates,
+which is why DG-14 had to be written; and the gate crashed on `npm` although
+PS-11 had already taught that exact lesson about `pi.cmd`, which is why DG-15
+and DG-16 had to be written. "Bound to a test" has now twice failed to mean
+"correct", in the direction that matters.
+
+The decision stands, with the defence restated honestly: **the honesty rules
+are not trustworthy because they are tested — they are trustworthy in
+proportion to how many foreign repositories have been pointed at them.** Three
+of them were rewritten within hours of meeting two real projects. That is an
+argument for adopting sooner, not later, and it is also why P-7 requires a
+recorded per-step table rather than a green line.
 
 The failure mode to watch, and the signal that this ADR was wrong: if the first
 month of governed use produces defects that a mutation gate would have caught in
