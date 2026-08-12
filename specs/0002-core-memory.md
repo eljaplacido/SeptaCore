@@ -15,9 +15,7 @@ check gate — unbounded "always-on" context is how context rot starts.
 
 ## Data model
 
-Two markdown manifests at the repository root:
-
-- `MEMORY.md` — stable project facts and architectural rules. Cap: 4000 chars.
+Two markdown manifests at the rY- `MEMORY.md` — stable project facts and architectural rules. Cap: 4000 chars.
 - `USER.md` — operator preferences and environment facts. Cap: 2000 chars.
 
 Both optional; a missing manifest contributes nothing (no error).

@@ -755,3 +755,151 @@ class TestADeclarationIsValidated:
         ])
 
         assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+
+class TestTheGateMeasuresItself:
+    """SPEC-0012 DG-23, bead septa-113.
+
+    ADR-0008 pre-registered a 500 ms ceiling and ADR-0009 made it a plateau
+    criterion, but StepResult carried no duration -- so the quantity had no
+    representation anywhere in the code. A number nobody computes is a claim.
+    """
+
+    def test_dg23_each_step_records_how_long_it_took(self, tmp_path: Path) -> None:
+        report = run(tmp_path, [Step("quick", tuple(OK))])
+
+        assert report.results[0].duration >= 0.0
+        assert report.results[0].duration < 30.0
+
+    def test_dg23_the_report_separates_harness_overhead_from_step_time(
+        self, tmp_path: Path
+    ) -> None:
+        slow = (sys.executable, "-c", "import time; time.sleep(0.3)")
+        report = run(tmp_path, [Step("slow", slow)])
+
+        assert report.step_seconds >= 0.25, "the step's own time was not counted"
+        assert report.overhead_seconds < report.wall_seconds
+
+    def test_dg23_overhead_stays_under_the_budget_on_a_large_repository(
+        self, tmp_path: Path
+    ) -> None:
+        """The pre-registered threshold, now failable. The census is the one
+        part of overhead that legitimately grows with the tree, so the rule is
+        that overhead must not grow FASTER than the census does."""
+        for i in range(60):
+            package = tmp_path / f"pkg{i}"
+            package.mkdir()
+            for j in range(30):
+                (package / f"m{j}.py").write_text("x = 1\n", encoding="utf-8")
+
+        report = run(tmp_path, [Step(f"s{i}", tuple(OK)) for i in range(3)])
+
+        assert report.overhead_seconds < 0.5, (
+            f"harness overhead was {report.overhead_seconds:.3f}s over "
+            f"{sum(report.census.values())} files"
+        )
+
+    def test_dg23_the_overhead_is_printed(self, tmp_path: Path) -> None:
+        report = run(tmp_path, [Step("quick", tuple(OK))])
+
+        text = "\n".join(report_lines(report))
+
+        assert "overhead" in text.lower()
+
+
+class TestTheGateCanBeAskedWhatItWouldDo:
+    """SPEC-0012 DG-24, bead septa-114.
+
+    First contact with a repository ran its real test suite, with no opt-in
+    and no way to look first.
+    """
+
+    def test_dg24_a_dry_run_executes_nothing(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.gate import main as gate_main
+
+        (tmp_path / ".septacore.json").write_text(
+            json.dumps({"steps": [{
+                "name": "would-write",
+                "argv": [sys.executable, "-c",
+                         "open('SIDE_EFFECT', 'w').write('ran')"],
+            }]}),
+            encoding="utf-8",
+        )
+
+        assert gate_main(["--repo", str(tmp_path), "--dry-run"]) == EXIT_PASS
+
+        assert not (tmp_path / "SIDE_EFFECT").exists(), "the gate ran the step"
+        assert "would-write" in capsys.readouterr().out
+
+    def test_dg24_the_resolved_argv_is_printed_not_the_declared_one(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """`npm` and `npm.CMD` are different answers to 'what will run here'."""
+        from septacore.gate import main as gate_main
+
+        (tmp_path / ".septacore.json").write_text(
+            json.dumps({"steps": [{
+                "name": "bare", "argv": [Path(sys.executable).name, "-c", "pass"],
+            }]}),
+            encoding="utf-8",
+        )
+
+        gate_main(["--repo", str(tmp_path), "--dry-run"])
+        output = capsys.readouterr().out
+
+        assert str(Path(sys.executable).parent) in output, "argv[0] was not resolved"
+
+    def test_dg24_the_interpreter_and_cwd_are_named(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from septacore.gate import main as gate_main
+
+        interpreter = tmp_path / ".venv" / "Scripts" / "python.exe"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_text("", encoding="utf-8")
+        (tmp_path / "sub").mkdir()
+        (tmp_path / ".septacore.json").write_text(
+            json.dumps({"steps": [{
+                "name": "elsewhere", "argv": list(OK), "cwd": "sub",
+            }]}),
+            encoding="utf-8",
+        )
+
+        gate_main(["--repo", str(tmp_path), "--dry-run"])
+        output = capsys.readouterr().out
+
+        assert str(interpreter) in output
+        assert "sub" in output
+
+    def test_dg23_the_entry_point_measures_its_own_wall_clock(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """main() drives its own loop, so a report built there starts with a
+        zero wall clock -- and printed `overhead 0ms`, which is a false
+        measurement rather than a missing one."""
+        from septacore.gate import main as gate_main
+
+        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
+        (tmp_path / ".septacore.json").write_text(
+            json.dumps({"steps": [{
+                "name": "slow",
+                "argv": [sys.executable, "-c", "import time; time.sleep(0.2)"],
+            }]}),
+            encoding="utf-8",
+        )
+
+        gate_main(["--repo", str(tmp_path)])
+        line = next(
+            line for line in capsys.readouterr().out.splitlines()
+            if "overhead" in line
+        )
+
+        import re
+
+        overhead_ms = float(re.search(r"overhead (\d+)ms", line).group(1))
+        step_seconds = float(re.search(r"steps ([\d.]+)s", line).group(1))
+
+        assert step_seconds >= 0.2, f"the step's own time is missing: {line}"
+        assert overhead_ms < 500, f"harness overhead exceeded the budget: {line}"

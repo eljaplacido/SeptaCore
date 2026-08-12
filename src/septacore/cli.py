@@ -40,8 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command")
 
+    cp = sub.add_parser("check", help="run the deterministic gate", parents=[shared])
+    cp.add_argument("--dry-run", action="store_true",
+                    help="print what each step would run, execute nothing")
+
     for name, helptext in (
-        ("check", "run the deterministic gate"),
         ("ready", "dependency-aware ready work"),
         ("list", "every bead"),
         ("memory", "validate core memory"),
@@ -106,7 +109,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "check":
             # SPEC-0012: declared steps when the repo has them.
-            return gate.main(["--repo", str(root)])
+            forwarded = ["--repo", str(root)]
+            if getattr(args, "dry_run", False):
+                forwarded.append("--dry-run")  # DG-24
+            return gate.main(forwarded)
         if args.command == "memory":
             return memory.main(root_arg)
         if args.command == "trace":

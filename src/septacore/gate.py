@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -106,8 +107,11 @@ class Step:
 @dataclass(frozen=True)
 class StepResult:
     step: Step
-    status: str  # passed | failed | not-applicable | could-not-measure
+    status: str  # passed | failed | regressed | not-applicable | could-not-measure
     exit_code: int | None = None
+    # DG-23: seconds this step itself took, so the harness's cost can be told
+    # apart from the cost of the work it runs.
+    duration: float = 0.0
 
 
 @dataclass
@@ -121,6 +125,23 @@ class GateReport:
     # guess? A guess that fits partly cannot support a verdict about the whole
     # project; a declaration can, because the project wrote down what matters.
     declared: bool = True
+    # DG-23: total wall clock for the whole run, set by run().
+    wall_seconds: float = 0.0
+
+    @property
+    def step_seconds(self) -> float:
+        """DG-23: the cost of the work, which the project would pay anyway."""
+        return sum(r.duration for r in self.results)
+
+    @property
+    def overhead_seconds(self) -> float:
+        """DG-23: the harness's OWN cost -- everything that is not a step.
+
+        ADR-0008 pre-registers this under 500 ms at any repository size, and
+        ADR-0009 P-6 makes it a plateau criterion. It was unbackable until the
+        quantity existed.
+        """
+        return max(0.0, self.wall_seconds - self.step_seconds)
 
     @property
     def ran(self) -> list[StepResult]:
@@ -330,6 +351,7 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
     An explicit *steps* list is the caller's own claim, so it counts as
     declared; only the built-in fallback is a guess (DG-14).
     """
+    run_started = time.perf_counter()
     report = GateReport(
         root=root,
         census=census(root),
@@ -354,6 +376,7 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
         # and resolves `npm` to `npm.CMD`; subprocess with shell=False cannot
         # launch the bare name and raises. That is PS-11 one layer up.
         argv = [resolved or step.argv[0], *step.argv[1:]]
+        started = time.perf_counter()
         try:
             completed = subprocess.run(
                 argv, cwd=workdir, check=False,
@@ -364,18 +387,27 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
             # DG-20: could-not-measure rather than failed. A killed step might
             # have hung or might have been legitimately slow, and the gate
             # cannot tell -- naming the budget is what lets the operator.
-            report.results.append(StepResult(step, "could-not-measure", TIMED_OUT))
+            report.results.append(StepResult(
+                step, "could-not-measure", TIMED_OUT,
+                duration=time.perf_counter() - started,
+            ))
             continue
         except OSError:
             # DG-15: any launch the OS refuses is could-not-measure. The gate
             # must never crash on the repository it is verifying.
-            report.results.append(StepResult(step, "could-not-measure"))
+            report.results.append(StepResult(
+                step, "could-not-measure", duration=time.perf_counter() - started
+            ))
             continue
         status = step.outcome(completed.returncode)  # DG-17/DG-18
         # DG-12: classify AFTER the fact, so a green run pays nothing for it.
         if status == "failed" and not _module_is_importable(step, root):
             status = "could-not-measure"
-        report.results.append(StepResult(step, status, completed.returncode))
+        report.results.append(StepResult(
+            step, status, completed.returncode,
+            duration=time.perf_counter() - started,
+        ))
+    report.wall_seconds = time.perf_counter() - run_started
     return report
 
 
@@ -450,6 +482,12 @@ def summary_lines(report: GateReport) -> list[str]:
                 f" - {result.step.name} (exit {result.exit_code})"
             )
 
+    # DG-23: the harness's own cost, separately from the work it ran.
+    lines.append(
+        f"[check] harness overhead {report.overhead_seconds * 1000:.0f}ms, "
+        f"steps {report.step_seconds:.1f}s"
+    )
+
     ran, skipped = len(report.ran), len(report.skipped)
     unmeasured = len(report.unmeasured)
     lines.append(
@@ -514,6 +552,31 @@ def report_lines(report: GateReport) -> list[str]:
     return header_lines(report.root) + summary_lines(report)
 
 
+def _dry_run(root: Path, steps: list[Step]) -> int:
+    """DG-24: say what would run, and run none of it.
+
+    First contact with a repository executed its real test suite with no
+    opt-in. That suite may reach a database, spend credentials, or take twenty
+    minutes -- and even when harmless, pytest writes .pytest_cache/ into a tree
+    the harness claimed only to verify.
+    """
+    for step in steps:
+        if not step.applicable(root):
+            missing = ", ".join(
+                r for r in step.requires if not (root / r).exists()
+            )
+            print(f"[check] SKIP {step.name} - requires {missing}")
+            continue
+        # The RESOLVED argv, not the declared one: `npm` and `npm.CMD` are
+        # different answers to "what will run here" (DG-16).
+        resolved = shutil.which(step.argv[0]) or step.argv[0]
+        command = " ".join([resolved, *step.argv[1:]])
+        print(f"[check] WOULD RUN {step.name}: {command}")
+        print(f"[check]   in {root / step.cwd}")
+    print(f"[check] --dry-run: {len(steps)} step(s) inspected, none executed")
+    return EXIT_PASS
+
+
 def main(argv: list[str] | None = None) -> int:
     """Gate entry point over the declared steps."""
     import argparse
@@ -526,6 +589,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Run the declared gate.")
     parser.add_argument("--repo", default=None, help="repository to govern")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print what each step would run, execute nothing")
     args = parser.parse_args(argv)
 
     root = resolve_root(args.repo)
@@ -543,6 +608,14 @@ def main(argv: list[str] | None = None) -> int:
 
     for line in header_lines(root):
         print(line, flush=True)
+
+    if args.dry_run:  # DG-24
+        return _dry_run(root, steps)
+
+    # DG-23: main drives its own loop, so it must time its own wall clock.
+    # Leaving it at zero prints "overhead 0ms", which is a false measurement
+    # rather than a missing one.
+    main_started = time.perf_counter()
     report = GateReport(root=root, census=census(root), declared=is_declared(root))
     for step in steps:
         # GT-1: echo the RESOLVED command, so the gate is auditable without
@@ -557,6 +630,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[check] {step.name}: {command}", flush=True)
         report.results.extend(run(root, [step]).results)
 
+    report.wall_seconds = time.perf_counter() - main_started
     for line in summary_lines(report):
         print(line)
     return report.exit_code()

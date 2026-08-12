@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-101, septa-102, septa-104, septa-107, septa-111, septa-112, septa-115
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-101, septa-102, septa-104, septa-107, septa-111, septa-112, septa-113, septa-114, septa-115
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -118,6 +118,41 @@ convention.
   most tools have no contract beyond zero-or-not, and guessing that `2` means
   *could not measure* everywhere would invent the same false precision this
   requirement exists to remove.
+
+### The gate measures its own cost
+
+- **DG-23 (Ubiquitous):** The gate shall record how long each step took and
+  report its **own** overhead separately — wall clock minus the sum of the step
+  durations — so the harness's cost is distinguishable from the cost of the
+  work it runs.
+
+  ADR-0008 pre-registers the threshold at **500 ms on a repository of any
+  size**, and ADR-0009 P-6 makes it a plateau criterion. Both were unbackable
+  as written: `StepResult` carried no duration, so the quantity had no
+  representation anywhere in the code, and the only timing assertion in the
+  suite covered the census in isolation.
+
+  A number nobody computes is a claim, not a measurement. This requirement is
+  what turns the ceiling into something a test can fail.
+
+  The census is the one part of overhead that legitimately grows with the
+  repository, and the budget is set to accommodate it: the rule is that
+  overhead must not grow *faster* than the census does.
+
+### The gate can be asked what it would do
+
+- **DG-24 (State-driven):** While `--dry-run` is in effect, the gate shall
+  print each applicable step's resolved argv, working directory and
+  interpreter, and shall execute nothing.
+
+  First contact with a repository currently runs its real test suite, with no
+  opt-in and no way to look first. That suite may reach a database, spend
+  credentials, or take twenty minutes; and even when it is harmless, pytest
+  writes `.pytest_cache/` into a tree the harness claimed only to verify.
+
+  The resolved argv is the point rather than the declared one: `npm` and
+  `npm.CMD` are different answers to "what will run here" (DG-16), and the
+  interpreter line is what makes DG-10 checkable before rather than after.
 
 ### A declaration is validated, not interpreted
 
