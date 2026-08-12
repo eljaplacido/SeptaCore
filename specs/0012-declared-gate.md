@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-111, septa-112, septa-115
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-101, septa-102, septa-104, septa-107, septa-111, septa-112, septa-115
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -118,6 +118,42 @@ convention.
   most tools have no contract beyond zero-or-not, and guessing that `2` means
   *could not measure* everywhere would invent the same false precision this
   requirement exists to remove.
+
+### A declaration is validated, not interpreted
+
+- **DG-21 (Unwanted):** If any field of a declared step has the wrong type, or
+  the step carries a key the gate does not implement, then the gate shall raise
+  a declaration error naming the step and the field. Keys beginning with `_`
+  are comments and shall be ignored.
+
+  Three measured failures, all from declarations a reasonable operator writes:
+
+  - `"requires": "tests"` — a string rather than a list — became
+    `('t','e','s','t','s')`, five required paths that never exist, so the step
+    was permanently NOT APPLICABLE while looking declared. Silent, and it
+    subtracts a step from the gate.
+  - A step that is not an object, an `argv` of `null`, and a nested list inside
+    `argv` each produced an unhandled traceback rather than a diagnostic.
+  - `"env": {...}` — the first key an adopter reaches for — was accepted and
+    silently discarded, so the step ran with the wrong environment and the gate
+    called the result authoritative.
+
+  The through-line: **a declaration the gate half-understands is worse than one
+  it rejects.** A rejected declaration is fixed in a minute; a half-understood
+  one produces a verdict.
+
+  The `_` exemption exists because the declarations already in the field carry
+  `_comment` keys explaining themselves to the next reader, and JSON has no
+  comment syntax. Refusing them would punish documentation.
+
+- **DG-22 (Ubiquitous):** A blocking failure shall outrank *could not measure*
+  in the exit contract. If one step failed and another could not be measured,
+  the gate shall exit `1`.
+
+  The precedence was the other way round, so a single missing tool masked a
+  genuine RED and reported it as "nothing was checked". Of the two facts, *your
+  code is wrong* is both more certain and more actionable than *something else
+  could not be checked* — and reporting the weaker one hides the stronger.
 
 ### No step runs unbounded
 

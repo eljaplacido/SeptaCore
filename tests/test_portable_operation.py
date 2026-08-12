@@ -449,3 +449,40 @@ class TestInstalledNessIsProof:
         monkeypatch.chdir(project / "sub")
 
         assert resolve_root(None) == project.resolve()
+
+
+class TestMarkersMatchExactly:
+    """PO-14, bead septa-80.
+
+    `Path.exists()` answers the filesystem's question, not the harness's. On
+    NTFS a directory containing `agents.md` or `.Beads/` satisfies every marker
+    test, so a repository can be claimed as governed by a file whose name
+    merely resembles one.
+    """
+
+    def test_po14_a_case_variant_marker_does_not_prove_installation(
+        self, tmp_path: Path
+    ) -> None:
+        from septacore.repo import UngovernedRepositoryError, require_governed
+
+        (tmp_path / ".SEPTACORE.JSON").write_text("{}", encoding="utf-8")
+
+        with pytest.raises(UngovernedRepositoryError):
+            require_governed(tmp_path)
+
+    def test_po14_the_exact_name_still_counts(self, tmp_path: Path) -> None:
+        from septacore.repo import require_governed
+
+        (tmp_path / ".septacore.json").write_text("{}", encoding="utf-8")
+
+        require_governed(tmp_path)  # must not raise
+
+    def test_po14_a_case_variant_directory_does_not_count(
+        self, tmp_path: Path
+    ) -> None:
+        from septacore.repo import UngovernedRepositoryError, require_governed
+
+        (tmp_path / ".Beads").mkdir()
+
+        with pytest.raises(UngovernedRepositoryError):
+            require_governed(tmp_path)
