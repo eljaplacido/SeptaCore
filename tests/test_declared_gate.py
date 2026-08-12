@@ -354,3 +354,68 @@ class TestTheInterpreter:
         report = run(tmp_path, [Step("noop", tuple(OK))])
 
         assert str(interpreter) in "\n".join(report_lines(report))
+
+
+class TestAGuessThatPartlyFits:
+    """SPEC-0012 DG-14, bead septa-100.
+
+    Measured on a real project with eleven gates of its own: one built-in
+    applied, five skipped, and the gate printed GREEN. Every line above the
+    verdict was true and the verdict was false.
+    """
+
+    @staticmethod
+    def _report(declared: bool, root: Path) -> GateReport:
+        report = GateReport(root=root, declared=declared)
+        report.results = [
+            StepResult(Step("ran", ("x",), requires=("tests",)), "passed", 0),
+            *[
+                StepResult(Step(f"skip{i}", ("y",), requires=("absent",)), "not-applicable")
+                for i in range(5)
+            ],
+        ]
+        return report
+
+    def test_dg14_a_root_without_a_declaration_is_marked_undeclared(
+        self, tmp_path: Path
+    ) -> None:
+        assert run(tmp_path).declared is False
+
+    def test_dg14_a_declared_root_is_marked_declared(self, tmp_path: Path) -> None:
+        declare(tmp_path, [{"name": "noop", "argv": list(OK)}])
+        assert run(tmp_path).declared is True
+
+    def test_dg14_partially_applicable_builtins_are_not_green(
+        self, tmp_path: Path
+    ) -> None:
+        assert self._report(declared=False, root=tmp_path).exit_code() == (
+            EXIT_COULD_NOT_MEASURE
+        )
+
+    def test_dg14_a_declared_gate_may_skip_and_stay_green(self, tmp_path: Path) -> None:
+        """A declared step that skips is the project's own design -- an
+        optional frontend, a platform-specific step -- not a blind spot."""
+        assert self._report(declared=True, root=tmp_path).exit_code() == EXIT_PASS
+
+    def test_dg14_fully_applicable_builtins_stay_green(self, tmp_path: Path) -> None:
+        """The rule keys on skipped built-ins, not on the absence of a
+        declaration, so SeptaCore's own gate is unaffected."""
+        report = GateReport(root=tmp_path, declared=False)
+        report.results = [StepResult(Step("ran", ("x",)), "passed", 0)]
+
+        assert report.exit_code() == EXIT_PASS
+
+    def test_dg14_a_real_failure_still_outranks_a_partial_fit(
+        self, tmp_path: Path
+    ) -> None:
+        """Partial coverage must not downgrade a genuine RED to unmeasured."""
+        report = self._report(declared=False, root=tmp_path)
+        report.results.append(StepResult(Step("bad", ("z",)), "failed", 1))
+
+        assert report.exit_code() == EXIT_FAILED
+
+    def test_dg14_the_remedy_is_named(self, tmp_path: Path) -> None:
+        text = "\n".join(report_lines(self._report(declared=False, root=tmp_path)))
+
+        assert "septacore init" in text
+        assert "5" in text, "the count of inapplicable built-ins is not reported"

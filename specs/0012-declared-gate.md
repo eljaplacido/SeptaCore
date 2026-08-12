@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -90,6 +90,41 @@ convention.
 - **DG-8 (Unwanted):** If a step's executable cannot be found, then the gate
   shall report *could not measure* for that step rather than a failure,
   because a missing toolchain is not a defect in the code under test.
+
+### A guess that partly fits is not a verdict
+
+- **DG-14 (Unwanted):** If the gate is running its **built-in** steps — the
+  governed root declares nothing — and any built-in step was not applicable,
+  then the gate shall not report GREEN. It shall report NOT MEASURED, say how
+  many built-ins did not apply, and name the remedy.
+
+  Measured on `archetypeagents/council`, a real project with eleven gates of
+  its own (lint, format, typecheck, import contracts, an open-source boundary
+  guard, schema drift, asset validation, docs, ADR audit, blueprint, tests):
+
+  ```
+  [check] SKIP lint (ruff)      - requires src, scripts
+  [check] SKIP core memory caps - requires MEMORY.md
+  [check] SKIP repo map freshness, spec traceability, skill integrity
+  [check] 1 step(s) ran, 5 not applicable
+  [check] GREEN - all applicable steps passed          exit=0
+  ```
+
+  One of eleven, and the word GREEN. Every line above it is true and the
+  conclusion is false, which is the most dangerous shape a gate report can
+  take — GT-6 with the denominator hidden one level up.
+
+  The distinction that resolves it: **built-in steps are a guess about an
+  unknown repository; a declaration is that repository's claim.** A guess that
+  fits partly cannot support a verdict about the whole project, because the
+  gate has no way to know what it did not look at. A declaration can, because
+  the project wrote down what matters — so a declared step that skips is a
+  design decision (an optional frontend, a platform-specific step) rather than
+  a blind spot.
+
+  This does **not** re-open the fabrication pressure ADR-0009 forbids. The
+  remedy is to *declare*, never to invent `specs/`, `.pi/skills/` or memory
+  manifests a project does not want.
 
 ### The interpreter, and what a step is actually run with
 
