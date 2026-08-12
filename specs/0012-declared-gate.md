@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78
+- **Beads:** septa-49, septa-67, septa-78, septa-91
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -90,6 +90,48 @@ convention.
 - **DG-8 (Unwanted):** If a step's executable cannot be found, then the gate
   shall report *could not measure* for that step rather than a failure,
   because a missing toolchain is not a defect in the code under test.
+
+### The interpreter, and what a step is actually run with
+
+- **DG-10 (Unwanted):** If a built-in step invokes a Python interpreter, then it
+  shall be an interpreter resolved from the **governed root** — `.venv` then
+  `venv` — and never `sys.executable`, which is the interpreter the *harness*
+  happens to be installed in.
+
+  Measured against two of the operator's real projects. `builtin_steps()` bound
+  `py = sys.executable`, so `septacore check --repo <climatenews>` would have run
+  `…/SeptaCore/.venv/Scripts/python.exe -m pytest` inside a project that carries
+  its own `venv/Scripts/python.exe` and its own dependency set. The suite would
+  fail on imports and the gate would report RED about the harness's environment
+  while naming the project's repository. `archetypeagents/council` is the same
+  case through a different tool — every one of its Taskfile steps is `uv run`.
+
+  This is PO-4 one level down. PO-4 fixed the working directory; the interpreter
+  is the other half of "which repository is this verdict about", and it was still
+  the harness's.
+
+- **DG-11 (Unwanted):** If no interpreter can be resolved from the governed root,
+  then Python steps shall report *could not measure* naming both remedies —
+  create the environment, or declare steps in `.septacore.json` — rather than
+  fall back to the harness's interpreter.
+
+  Falling back is what produced DG-10's defect. A guess that is usually right is
+  worse than an abstention here, because the failure is silent and the verdict
+  looks ordinary.
+
+- **DG-12 (Unwanted):** If a step invokes a Python module that the resolved
+  interpreter cannot import, then the gate shall report *could not measure* for
+  that step rather than a failure. `python -m ruff` with no ruff installed exits
+  non-zero and is indistinguishable from a lint failure by exit code alone; it is
+  DG-8's missing toolchain wearing a different hat.
+
+  Classification happens **after** a non-zero exit, not before, so a green run
+  pays nothing for it.
+
+- **DG-13 (Ubiquitous):** The gate shall print the interpreter it resolved
+  alongside the governed root, for the reason PO-4 prints the root: a run against
+  the wrong environment must be visible in the header rather than inferred from
+  the results.
 
 ### Against quiet narrowing
 
