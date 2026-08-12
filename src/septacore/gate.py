@@ -83,6 +83,10 @@ class GateReport:
     root: Path
     results: list[StepResult] = field(default_factory=list)
     census: dict[str, int] = field(default_factory=dict)
+    # DG-14: did the repository declare these steps, or are they the built-in
+    # guess? A guess that fits partly cannot support a verdict about the whole
+    # project; a declaration can, because the project wrote down what matters.
+    declared: bool = True
 
     @property
     def ran(self) -> list[StepResult]:
@@ -103,6 +107,9 @@ class GateReport:
                 return EXIT_FAILED
         if any(r.status == "failed" for r in self.results):
             return EXIT_REGRESSED
+        # DG-14: last, so a genuine RED always outranks a partial fit.
+        if not self.declared and self.skipped:
+            return EXIT_COULD_NOT_MEASURE
         return EXIT_PASS
 
 
@@ -216,9 +223,22 @@ def census(root: Path) -> dict[str, int]:
     return dict(sorted(counts.items(), key=lambda item: -item[1]))
 
 
+def is_declared(root: Path) -> bool:
+    """DG-14: whether these steps are the repository's claim or our guess."""
+    return (root / DECLARATION).is_file()
+
+
 def run(root: Path, steps: list[Step] | None = None) -> GateReport:
-    """Execute the applicable steps and report what actually happened."""
-    report = GateReport(root=root, census=census(root))
+    """Execute the applicable steps and report what actually happened.
+
+    An explicit *steps* list is the caller's own claim, so it counts as
+    declared; only the built-in fallback is a guess (DG-14).
+    """
+    report = GateReport(
+        root=root,
+        census=census(root),
+        declared=is_declared(root) if steps is None else True,
+    )
     for step in steps if steps is not None else load_steps(root):
         if not step.applicable(root):
             report.results.append(StepResult(step, "not-applicable"))
@@ -318,10 +338,22 @@ def report_lines(report: GateReport) -> list[str]:
         lines.append(f"[check] languages present - {', '.join(parts)}")
 
     code = report.exit_code()
+    partial = not report.declared and bool(report.skipped)
+    if partial:
+        # DG-14: name the remedy, and never let "verified nothing" describe a
+        # run that verified part of the tree -- the two are different lies.
+        lines.append(
+            f"[check] built-in steps only, and {len(report.skipped)} did not "
+            f"apply - run `septacore init`, or declare steps in {DECLARATION}"
+        )
     verdict = {
         EXIT_PASS: "GREEN - all applicable steps passed",
         EXIT_FAILED: "RED - a blocking step failed",
-        EXIT_COULD_NOT_MEASURE: "NOT MEASURED - the gate verified nothing",
+        EXIT_COULD_NOT_MEASURE: (
+            "NOT MEASURED - the built-in steps only partly fit this repository"
+            if partial
+            else "NOT MEASURED - the gate verified nothing"
+        ),
         EXIT_REGRESSED: "REGRESSED - an advisory or ratchet step grew",
     }[code]
     lines.append(f"[check] {verdict}")
@@ -356,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_COULD_NOT_MEASURE
 
     print(f"[check] repository: {root}", flush=True)
-    report = GateReport(root=root, census=census(root))
+    report = GateReport(root=root, census=census(root), declared=is_declared(root))
     for step in steps:
         if step.applicable(root) and shutil.which(step.argv[0]) is not None:
             print(f"[check] {step.name}", flush=True)
