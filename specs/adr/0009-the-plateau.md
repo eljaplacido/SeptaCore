@@ -67,6 +67,45 @@ count and nothing is a matter of opinion.
 | **P-11** | **No step runs unbounded** | every step carries a wall-clock timeout; a hung suite yields a verdict, not a hang | septa-112 |
 | **P-12** | **The honesty rules kill their mutants** | mutation testing scoped to `gate.py` and DG-4…DG-19 plus GT-6 — not the whole codebase. A surviving mutant there is a rule that reads correct and is not | septa-19 (scoped) |
 
+## The plateau was reached on 2026-08-12
+
+All twelve criteria hold. P-7, the capstone, was run for real against both
+target repositories rather than argued:
+
+| | `archetypeagents/council` | `climatenews` |
+| :--- | :--- | :--- |
+| Steps applicable | **11 of 11** | **2 of 2** |
+| Ran | 11 | 2 |
+| Not applicable / could not measure | 0 / 0 | 0 / 0 |
+| Verdict | GREEN, exit 0 | GREEN, exit 0 |
+| Its own gate | 11 `uv run` steps transcribed from `Taskfile.yml` | `scripts/verify.sh` + `npm run typecheck`, wrapped |
+| Interpreter used | the project's `.venv` | the project's `venv` |
+| Step time | 9.9 s | 149.8 s |
+| Harness overhead | 166 ms | 461 ms |
+
+Neither project was made to fabricate an artifact. Each got exactly one file,
+and each kept its own gate — which is the whole claim SPEC-0012 was written
+to support, now demonstrated rather than asserted.
+
+**Three things this run found, recorded rather than smoothed over:**
+
+- **The harness's environment leaks into a governed project.** `uv` warned on
+  all eleven council steps that `VIRTUAL_ENV` pointed at SeptaCore's own
+  virtualenv. It ignored it and was right to; a less careful tool would not.
+  This is DG-10's defect one layer out — PO-4 fixed the working directory,
+  DG-10 the interpreter, and the environment is still inherited (septa-123).
+- **Overhead was 421 ms of a 500 ms budget** on eleven steps, and the first
+  diagnosis — the census being recomputed per step — accounted for only 77 ms
+  of it. `shutil.which` was the larger term. Collapsing the per-step loop into
+  one call took SeptaCore's own overhead from 35 ms to 7 ms and council's from
+  421 ms to 166 ms. The bead was retitled to match the measurement rather than
+  the guess (septa-124).
+- **The census under-claims on a wrapper.** On climatenews every language is
+  marked "no blocking step", because `bash scripts/verify.sh` does not spell
+  `python` or `.py` in its argv — although it runs pytest, ruff and mypy. That
+  is the safe direction to be wrong in, and it is uninformative; the fix is a
+  declared `covers` field rather than substring matching (septa-98).
+
 **P-12 is the quality criterion, and it is here because the other eleven rest
 on it.** Every one of them is "true" only as far as the handful of tests
 written for it, and this repository's own record shows what that is worth: the
