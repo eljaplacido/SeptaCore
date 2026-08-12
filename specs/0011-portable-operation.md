@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-46, septa-36
+- **Beads:** septa-46, septa-36, septa-92
 - **Traces to:** ADR-0006 (single-repository spine), AGENTS.md Article I (the
   gate is the only oracle), SPEC-0010 (the gate's own contract)
 
@@ -93,6 +93,36 @@ their own checkout.
   harness governs, then the gate shall say so and fail rather than report a
   vacuous pass. This is GT-6 applied at the root level: a repository the
   harness has never been installed into is *not measured*, not green.
+
+### Installed-ness is proof, never a shared filename
+
+- **PO-13 (Unwanted):** If the resolved root carries no artifact SeptaCore
+  itself creates — `.septacore.json` or `.beads/` — then the harness shall
+  report NOT MEASURED and name the remedy, **even when generic governance
+  files are present**. `AGENTS.md`, `specs/` and `scripts/check.py` are
+  evidence that somebody governs this repository; they are not evidence that
+  *this harness* does.
+
+  PO-5 made refusal depend on *all* markers being absent, and two of the four
+  are names the industry now shares. Measured against two of the operator's
+  real projects, neither of which had ever heard of SeptaCore:
+
+  ```
+  archetypeagents/council   markers present: ['AGENTS.md']  -> require_governed PASSES
+  climatenews               markers present: ['AGENTS.md']  -> require_governed PASSES
+  ```
+
+  Both carry `AGENTS.md` for Claude Code, Cursor and OpenCode — it is an
+  emerging cross-vendor convention, and that is exactly why it cannot serve as
+  proof of installation. The harness then ran its built-in stages against both,
+  which is how the DG-14 false GREEN and the DG-10 interpreter defect were
+  reachable at all.
+
+  The distinction that resolves it, and it is the same one DG-14 draws one
+  level up: a shared filename is a *coincidence*; an artifact the harness
+  writes is a *decision*. Resolution may still use the generic markers to find
+  where a project's root is — that is a different question from whether the
+  harness was ever installed into it.
 
 ### The operator-facing surface
 

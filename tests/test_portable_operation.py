@@ -132,7 +132,9 @@ class TestGovernedMarkers:
     def test_po5_an_ungoverned_tree_is_refused(self, tmp_path: Path) -> None:
         """A repository the harness was never installed into is NOT MEASURED,
         not green - GT-6 applied at the root level."""
-        with pytest.raises(UngovernedRepositoryError, match="no SeptaCore harness"):
+        with pytest.raises(
+            UngovernedRepositoryError, match="never installed here"
+        ):
             require_governed(tmp_path)
 
     def test_po5_this_repository_is_governed(self) -> None:
@@ -385,3 +387,65 @@ class TestDogfoodDefects:
         (tmp_path / "USER.md").write_text("y" * 5000, encoding="utf-8")
         assert cli_main(["memory", "--repo", str(tmp_path)]) == 1
         assert "GREEN" not in capsys.readouterr().out
+
+
+class TestInstalledNessIsProof:
+    """PO-13, bead septa-92.
+
+    Both of the operator's real target projects carry AGENTS.md for Claude
+    Code, Cursor and OpenCode. `require_governed` passed on that alone, and the
+    built-in stages then ran against repositories that had never heard of this
+    harness -- which is how the DG-14 false GREEN and the DG-10 interpreter
+    defect were reachable at all.
+    """
+
+    def test_po13_a_shared_filename_is_not_proof_of_installation(
+        self, tmp_path: Path
+    ) -> None:
+        from septacore.repo import UngovernedRepositoryError, require_governed
+
+        (tmp_path / "AGENTS.md").write_text("# for another harness\n", encoding="utf-8")
+        (tmp_path / "specs").mkdir()
+
+        with pytest.raises(UngovernedRepositoryError):
+            require_governed(tmp_path)
+
+    def test_po13_a_declaration_is_proof(self, tmp_path: Path) -> None:
+        from septacore.repo import require_governed
+
+        (tmp_path / ".septacore.json").write_text("{}", encoding="utf-8")
+
+        require_governed(tmp_path)  # must not raise
+
+    def test_po13_a_ledger_is_proof(self, tmp_path: Path) -> None:
+        """SeptaCore's own repository has no .septacore.json; it is governed
+        because it carries the ledger."""
+        from septacore.repo import require_governed
+
+        (tmp_path / ".beads").mkdir()
+
+        require_governed(tmp_path)  # must not raise
+
+    def test_po13_the_refusal_names_the_remedy(self, tmp_path: Path) -> None:
+        from septacore.repo import UngovernedRepositoryError, require_governed
+
+        (tmp_path / "AGENTS.md").write_text("# x\n", encoding="utf-8")
+
+        with pytest.raises(UngovernedRepositoryError) as raised:
+            require_governed(tmp_path)
+
+        assert "septacore init" in str(raised.value)
+
+    def test_po13_resolution_may_still_use_the_generic_markers(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Finding where a project's root IS remains a different question from
+        whether the harness was ever installed into it."""
+        from septacore.repo import resolve_root
+
+        project = tmp_path / "project"
+        (project / "sub").mkdir(parents=True)
+        (project / "AGENTS.md").write_text("# x\n", encoding="utf-8")
+        monkeypatch.chdir(project / "sub")
+
+        assert resolve_root(None) == project.resolve()

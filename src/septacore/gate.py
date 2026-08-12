@@ -32,7 +32,19 @@ EXIT_FAILED = 1
 EXIT_COULD_NOT_MEASURE = 2
 EXIT_REGRESSED = 3
 
+# A sentinel exit code for "the gate killed it", distinct from any code a
+# child could return.
+TIMED_OUT = -1
+
 KINDS = frozenset({"blocking", "advisory", "ratchet"})
+
+# DG-20: a finite default, deliberately generous. A budget that kills honest
+# work gets removed and takes the protection with it, so this is a guard
+# against a hang rather than a performance policy. 30 minutes.
+DEFAULT_TIMEOUT = 1800.0
+# The DG-12 import probe is a question, not a workload; it must never be the
+# thing that hangs.
+PROBE_TIMEOUT = 60.0
 # DG-17: the outcomes a declared exit_map may name.
 OUTCOMES = frozenset({"passed", "failed", "could-not-measure", "regressed"})
 
@@ -68,6 +80,9 @@ class Step:
     # DG-17: how this step's own exit codes map onto the four outcomes. Keys
     # are exit codes as strings, because that is what JSON object keys are.
     exit_map: dict[str, str] = field(default_factory=dict)
+    # DG-20: wall-clock budget in seconds. Never None -- an unbounded default
+    # is how the hang survives a requirement written against it.
+    timeout: float = DEFAULT_TIMEOUT
 
     def applicable(self, root: Path) -> bool:
         """DG-4: every required path must exist under the governed root."""
@@ -230,6 +245,11 @@ def load_steps(root: Path) -> list[Step]:
                 f"step {name!r}: exit_map must map exit codes to "
                 f"{sorted(OUTCOMES)}"
             )
+        timeout = raw.get("timeout", DEFAULT_TIMEOUT)
+        if not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise DeclarationError(
+                f"step {name!r}: timeout must be a positive number of seconds"
+            )
         steps.append(Step(
             name=name,
             argv=tuple(argv),
@@ -237,6 +257,7 @@ def load_steps(root: Path) -> list[Step]:
             kind=kind,
             requires=tuple(raw.get("requires", ())),
             exit_map=exit_map,
+            timeout=float(timeout),
         ))
     return steps
 
@@ -298,7 +319,14 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
             completed = subprocess.run(
                 argv, cwd=workdir, check=False,
                 stdin=subprocess.DEVNULL,  # PS-14
+                timeout=step.timeout,  # DG-20
             )
+        except subprocess.TimeoutExpired:
+            # DG-20: could-not-measure rather than failed. A killed step might
+            # have hung or might have been legitimately slow, and the gate
+            # cannot tell -- naming the budget is what lets the operator.
+            report.results.append(StepResult(step, "could-not-measure", TIMED_OUT))
+            continue
         except OSError:
             # DG-15: any launch the OS refuses is could-not-measure. The gate
             # must never crash on the repository it is verifying.
@@ -327,8 +355,9 @@ def _module_is_importable(step: Step, root: Path) -> bool:
             [shutil.which(argv[0]) or argv[0], "-c", f"import {argv[2]}"],
             cwd=root / step.cwd, check=False,
             stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=PROBE_TIMEOUT,  # DG-20
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         # The step itself launched, so this probe failing tells us nothing.
         # Leave the failure classified as a failure rather than inventing one.
         return True
@@ -363,10 +392,15 @@ def summary_lines(report: GateReport) -> list[str]:
             )
             lines.append(f"[check] SKIP {result.step.name} - requires {missing}")
         elif result.status == "could-not-measure":
-            lines.append(
-                f"[check] COULD NOT MEASURE {result.step.name} - "
-                f"{result.step.argv[0]} not found"
-            )
+            # DG-20/DG-15: say WHICH kind of "could not tell" this was, or the
+            # operator reads "not found" about a tool that was found and hung.
+            if result.exit_code == TIMED_OUT:
+                reason = f"timeout after {result.step.timeout:g}s"
+            elif shutil.which(result.step.argv[0]) or Path(result.step.argv[0]).exists():
+                reason = "could not run to completion"
+            else:
+                reason = f"{result.step.argv[0]} not found"
+            lines.append(f"[check] COULD NOT MEASURE {result.step.name} - {reason}")
         elif result.status == "regressed":
             lines.append(
                 f"[check] REGRESSED - {result.step.name} (exit {result.exit_code})"
