@@ -893,6 +893,7 @@ the harness from inside the harness.
 
 | | |
 | :--- | :--- |
+| [`GLOSSARY.md`](GLOSSARY.md) | **Start here if a word sends you looking.** Every coined term in plain English, and the ones that should be retired |
 | [`AGENTS.md`](AGENTS.md) | The constitution — authoritative for every agent, in every shell |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Live plane status; supersedes the blueprint where they disagree |
 | [`llms.txt`](llms.txt) | Generated repository map, injected into every model call |
