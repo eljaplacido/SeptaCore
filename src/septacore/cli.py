@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from septacore import gate, memory, repomap, skills, traceability
+from septacore import adopt, gate, memory, repomap, skills, traceability
 from septacore.beads import BeadsLedger, _format, default_ledger_path
 from septacore.repo import UngovernedRepositoryError, require_governed, resolve_root
 
@@ -50,6 +50,12 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         sub.add_parser(name, help=helptext, parents=[shared])
 
+    ip = sub.add_parser("init", help="adopt the harness into this repository",
+                        parents=[shared])
+    ip.add_argument("--dry-run", action="store_true", help="print, write nothing")
+    ip.add_argument("--force", action="store_true", help="replace a declaration")
+    ip.add_argument("--with-ledger", action="store_true", help="also create .beads/")
+
     mp = sub.add_parser("map", help="repository map", parents=[shared])
     mode = mp.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
@@ -77,6 +83,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     root = resolve_root(getattr(args, "repo", None))
+
+    # IN-2: `init` runs BEFORE the governed check, deliberately. PO-13 makes
+    # .septacore.json the proof of installation and init is what writes it, so
+    # a command gated on its own output could never run.
+    if args.command == "init":
+        forwarded = ["--repo", str(root)]
+        for flag in ("dry_run", "force", "with_ledger"):
+            if getattr(args, flag, False):
+                forwarded.append("--" + flag.replace("_", "-"))
+        return adopt.main(forwarded)
+
     # PO-10: say which repository this acted on, rather than leaving it inferred.
     print(f"[septacore] repository: {root}")
     try:
