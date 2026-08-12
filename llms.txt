@@ -13,6 +13,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 ## Modules (src/septacore/)
 
 - `__init__` - SeptaCore: a progressive, seven-plane agentic development harness.
+- `adopt` - Adoption: turn a repository into a governed one (SPEC-0013).
 - `agents` - Typed agent classes (NOOA object-oriented pattern).
 - `agents/base` - NOOA-style agent kernel: typed state, deterministic tools, generative loops.
 - `agents/triage` - Reference agent demonstrating the NOOA pattern end to end.
@@ -39,6 +40,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - SPEC-0010 - The Verification Gate and Skill Integrity
 - SPEC-0011 - Portable Operation
 - SPEC-0012 - The Declared Gate
+- SPEC-0013 - Adoption
 - ADR-0001 - Adopt a Level 0/1 Minimum Viable Harness on the Pi shell
 - ADR-0002 - Plane Activation Map Across Maturity Levels
 - ADR-0003 - Quality-Drift Detection and DevOps Posture
