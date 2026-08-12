@@ -14,12 +14,12 @@ benefit. Four capabilities were cancelled today on evidence; one was added.
 
 ---
 
-## The seven planes, as of 2026-08-11
+## The seven planes, as of 2026-08-12
 
 | Plane | Status | Evidence |
 | :--- | :--- | :--- |
-| **1 — Specification** | **Built (back half)** | 8 constitutional articles, 9 specs, 74 EARS requirements, 6 ADRs, traceability enforced by the gate |
-| **1 — Specification (front half)** | **Absent, adopting** | Intake and the intent→waves compiler live in `solutionfactory`; ADR-0006 forks them (septa-60) |
+| **1 — Specification** | **Built (back half)** | 10 constitutional articles, 13 specs, 142 EARS requirements, 9 ADRs, traceability enforced by the gate |
+| **1 — Specification (front half)** | **Absent, next** | Intake and the intent→waves compiler; ADR-0006 forks them (septa-57, septa-60). Deferred past the plateau by ADR-0009 |
 | **2 — Execution** | **Partial** | NOOA kernel specified (SPEC-0009, KN-1..KN-9) and pinned; 1 agent class, 1 generative method, 1 inference seam; 3 skills with an integrity gate. No implementing agent. |
 | **3 — Memory (Level 1)** | **Built** | `MEMORY.md`/`USER.md` capped *and* floored (CM-7); `llms.txt` regenerate-and-compare (RM-6); measured injection 5,877 chars/call |
 | **3 — Memory (Level 2)** | **Seam declared but broken** | ADR-0002 names `history/` as the episodic seam; `history/*` is gitignored, so 23 artifacts survive no clone (septa-41) |
@@ -27,7 +27,8 @@ benefit. Four capabilities were cancelled today on evidence; one was added.
 | **4 — Epistemic routing** | **Rejected on evidence** | Model routing measured 61.2% vs a 44.9% baseline; Complex recall 11.8%, Chaotic 0%; escalation fired 2/87, both false positives (ADR-0005) |
 | **5 — Context transport** | **Not justified** | Compression measured 0.9–1.4% compressible share (n=93) plus a contract-corrupting incident. Rust pre-commitment withdrawn (ADR-0005). |
 | **5 — Trust / policy** | **Seam exists, unforked** | ADR-0004 called it "the one genuine gap"; it exists in Python in `solutionfactory` (`policy/dsl.py`, `planner/guardian.py`) and in CARF (Guardian + CSL-Core + OPA). Rego withdrawn (ADR-0006). |
-| **6 — Evaluation** | **Built and self-verifying** | 6-stage gate, GT-1..GT-6; 138 tests; the gate now tests itself, and a zero denominator reports NOT MEASURED |
+| **6 — Evaluation** | **Built, self-verifying, and mutation-checked** | ONE gate reached three ways (SPEC-0012, DG-1..DG-24) with a four-value exit contract; 307 tests; a zero denominator reports NOT MEASURED; a guess that partly fits is never GREEN; steps run under the *governed* project's interpreter; nothing crashes on the tree under test; `--dry-run` inspects without executing; harness overhead is measured (7ms here) against a failing-test ceiling; **16/16 mutants killed** over the honesty rules (SPEC-0008) |
+| **6 — Adoption** | **Built** | `septacore init` (SPEC-0013): reads a great deal, writes one file, refuses rather than guess. Proven on two foreign projects |
 | **7 — Supervised recursive refinement** | **Absent, doubly blocked** | Presupposes Plane 3 Level 2 and Plane 5 policy, neither of which exists |
 
 ---
@@ -80,7 +81,7 @@ map (RM-1..RM-8) is the whole semantic layer, and it costs 2,245 characters.
 | :--- | :--- | :--- |
 | **0 — Scratch** | — | Passed |
 | **1 — Solo project** | Persistent lifecycle | **Current.** Constitution, specs, ADRs, deterministic gate, CI, bounded memory, working generative loop |
-| **1.5 — Portable** | Governing a second repository | **Next.** Relocatable tools (septa-46), console entry points (septa-36), declared gate steps (septa-49) |
+| **1.5 — Portable** | Governing a second repository | **Reached 2026-08-12.** All 12 criteria of ADR-0009 hold; `council` 11/11 and `climatenews` 2/2, both GREEN, each wrapping its own gate |
 | **2 — Growing** | Measured context rot, cross-domain maintenance | Not fired. Episodic ledger blocked by a broken seam (septa-41) |
 | **3 — Production** | Shared ownership, untrusted contributors, agent write credentials | Not fired. Mutation gate trigger *has* fired (septa-19) |
 | **4 — Autonomous** | Long-horizon parallel workflows | Not fired |
@@ -110,6 +111,32 @@ deliberately kept where it can embarrass the design.
 - **Documentation drifted where the gate could not compute.** Module names
   and requirement ids never drifted across twelve merges. Every drift found
   was in prose no stage reads — which is why skill integrity became a stage.
+  **This document was itself an instance**: it claimed 8 articles, 9 specs,
+  74 requirements and 138 tests while the gate reported 10, 13, 142 and 307,
+  and the README pointed at it as the live status. Prose the gate cannot
+  compute drifts, including prose about drift.
+
+### What pointing it at two foreign projects proved
+
+The plateau (ADR-0009) was reached on 2026-08-12, and every defect below was
+invisible from inside this repository:
+
+- **Steps ran under the harness's interpreter**, not the governed project's,
+  so a project with its own environment was verified against SeptaCore's
+  dependency set while the report named the project.
+- **GREEN from 1 of a project's 11 real gates.** Five built-ins skipped for
+  reasons private to SeptaCore, and the verdict line said the project passed.
+- **The gate crashed on `npm`** — `shutil.which` resolves `npm.CMD` through
+  PATHEXT and `subprocess` cannot launch the bare name. PS-11 had taught that
+  lesson for Pi; the gate had learned it for the guard and not for the launch.
+- **Wrapping a four-value gate flattened it to RED**, destroying the exact
+  contract DG-7 had been adopted from.
+- **`AGENTS.md` convinced the harness it was installed** — an industry-standard
+  filename carried by both target projects for other tools.
+- **A test passed locally and failed on CI**, having passed by *coincidence*:
+  on the developer machine PATH resolved the same interpreter the suite ran on.
+- **A mutant that always reports zero overhead survived every assertion** —
+  including the ones written an hour earlier for that exact defect.
 
 ### The anti-scatter mechanisms
 
