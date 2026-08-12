@@ -4,6 +4,11 @@ This document is the **constitutional control plane** for every agent — human
 or autonomous — operating in this repository. It defines the behavioral
 envelope. No skill, prompt, tool, or shell configuration may override it.
 
+Terms coined here — *bead*, *seam*, *mutant*, *ratchet*, *EARS*, *plane* — are
+defined in plain English in [`GLOSSARY.md`](GLOSSARY.md). A rule nobody can
+read is a rule nobody follows, so if a word in this constitution is unclear,
+the glossary is the defect report.
+
 **Harness maturity level: 0/1 (Minimum Viable Harness).** See ADR-0001.
 Do not introduce Level 2+ infrastructure (vector databases, orchestrator
 swarms, MCP gateways, sandbox fleets) without a superseding ADR backed by
