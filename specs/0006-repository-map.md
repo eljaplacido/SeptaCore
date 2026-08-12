@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-13
+- **Beads:** septa-13, septa-17, septa-79
 - **Traces to:** ADR-0003 (Level 1 quality anchors), SPEC-0002 (bounded
   core memory, whose cap discipline this reuses)
 
@@ -46,6 +46,26 @@ it describes.
 - **RM-7 (Ubiquitous):** The rendered map shall be capped at 4000
   characters and the gate shall fail if it exceeds the cap, because this
   text is injected into every generative call.
+- **RM-9 (Unwanted):** If the governed root has no `src/septacore/`, then the
+  map generator shall refuse and report *could not measure*, writing nothing.
+
+  The renderer hardcodes this repository's shape: it scans `src/septacore/`,
+  titles a section "Modules (src/septacore/)", and states as convention that
+  "agents are typed dataclasses in `src/septacore/agents/`". Pointed at any
+  other project it produced all of that with an empty module list and **exited
+  0** — a file that describes a repository which does not exist, written into
+  somebody's tree, and injected into every model call thereafter (RM-8).
+
+  A generated map that is allowed to go stale is worse than none because it
+  misleads with authority; a generated map that was never true is worse still.
+  Generalising the map to arbitrary layouts is a feature, not a bug fix, and
+  is tracked separately.
+
+- **RM-10 (Unwanted):** If a module cannot be parsed, then the map shall fail
+  naming the file, rather than summarising it as blank. A module that does not
+  compile is a fact about the repository, and swallowing the error maps a
+  broken tree as a healthy one.
+
 - **RM-8 (Ubiquitous):** The rendered map shall travel on every
   `GenerativeCall` as a dedicated field, so agents plan against real
   filenames rather than plausible ones.

@@ -67,11 +67,13 @@ class TestFreshnessGate:
         )
 
     def test_rm6_a_modified_map_is_detected_as_stale(self, tmp_path: Path) -> None:
+        (tmp_path / "src" / "septacore").mkdir(parents=True)  # RM-9: mappable
         stale = RepoMap(root=tmp_path)
         stale.path().write_text("not the real map", encoding="utf-8")
         assert stale.is_stale()
 
     def test_rm6_missing_map_is_stale_rather_than_crashing(self, tmp_path: Path) -> None:
+        (tmp_path / "src" / "septacore").mkdir(parents=True)  # RM-9: mappable
         assert RepoMap(root=tmp_path).is_stale()
 
     def test_rm7_render_stays_within_the_cap(self, repo_map: RepoMap) -> None:
@@ -87,6 +89,7 @@ class TestFreshnessGate:
     ) -> None:
         from septacore.repomap import main
 
+        (tmp_path / "src" / "septacore").mkdir(parents=True)  # RM-9: mappable
         (tmp_path / LLMS_TXT).write_text("stale", encoding="utf-8")
         assert main(["--check", "--root", str(tmp_path)]) == 1
         assert "septacore.repomap --write" in capsys.readouterr().out
@@ -140,3 +143,39 @@ class TestInjection:
         """Injected collaborators must stay out of state snapshots (Article II)."""
         agent = SeptaAgent(repo_map=RepoMap(root=REPO_ROOT))
         assert "repo_map" not in agent.snapshot_state()
+
+
+class TestItRefusesRatherThanInvents:
+    """RM-9/RM-10, beads septa-79 and septa-17."""
+
+    def test_rm9_a_repository_it_cannot_describe_is_refused(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The renderer hardcodes this repository's shape. Pointed elsewhere it
+        produced all of it with an empty module list and exited 0 -- a file
+        describing a repository that does not exist, written into somebody's
+        tree and injected into every model call thereafter."""
+        from septacore.repomap import main
+
+        (tmp_path / "src").mkdir()
+
+        assert main(["--write", "--root", str(tmp_path)]) == 2
+        assert not (tmp_path / "llms.txt").exists()
+        assert "could not measure" in capsys.readouterr().out.lower()
+
+    def test_rm9_the_check_mode_refuses_too(self, tmp_path: Path) -> None:
+        from septacore.repomap import main
+
+        assert main(["--check", "--root", str(tmp_path)]) == 2
+
+    def test_rm10_an_unparseable_module_fails_loudly(self, tmp_path: Path) -> None:
+        """A module that does not compile is a fact about the repository, and
+        swallowing it maps a broken tree as a healthy one."""
+        from septacore.repomap import RepoMap, UnmappableRepository
+
+        package = tmp_path / "src" / "septacore"
+        package.mkdir(parents=True)
+        (package / "broken.py").write_text("def (:\n", encoding="utf-8")
+
+        with pytest.raises(UnmappableRepository, match="broken.py"):
+            RepoMap(root=tmp_path).modules()

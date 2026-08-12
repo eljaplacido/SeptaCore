@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-2 (this spec), septa-4 (implementation)
+- **Beads:** septa-2 (this spec), septa-4 (implementation), septa-81
 - **Traces to:** ADR-0001 (local Git-bound issue tracking, no external APIs)
 
 ## Motivation
@@ -37,6 +37,11 @@ One JSON object per line. Fields: `id`, `type` (bug|epic|feature|task|chore),
   file unmodified.
 - **BL-7 (Unwanted):** If a created bead references an unknown dependency,
   then the ledger shall raise an error and leave the file unmodified.
+- **BL-9 (Unwanted):** If the ledger file does not exist, then every command
+  shall report that it could not measure and name the path, never raise
+  `FileNotFoundError`. A repository that has not adopted the ledger is a
+  normal state, and `septacore init --with-ledger` is the remedy.
+
 - **BL-8 (Ubiquitous):** `TriageAgent` shall source ready work exclusively
   through the ledger, inheriting dependency-aware readiness (supersedes the
   scaffold's status-only filter).

@@ -20,6 +20,14 @@ VALID_STATUSES = frozenset({"ready", "in_progress", "blocked", "closed"})
 VALID_TYPES = frozenset({"bug", "epic", "feature", "task", "chore"})
 
 
+class LedgerNotFound(RuntimeError):
+    """BL-9: the ledger file does not exist.
+
+    A repository that has not adopted the ledger is a normal state, not a
+    crash. `septacore init --with-ledger` is the remedy.
+    """
+
+
 @dataclass(frozen=True)
 class Bead:
     """One work item: a single JSONL record in the ledger (BL-1)."""
@@ -66,8 +74,13 @@ class BeadsLedger:
     path: Path
     id_prefix: str = "septa"
 
-    def load(self) -> list[Bead]:
+    def load(self) -> list[Bead]:  # noqa: D402
         """BL-1: parse one bead per JSONL line."""
+        if not self.path.is_file():
+            # BL-9: report the absence, never a FileNotFoundError.
+            raise LedgerNotFound(
+                f"no ledger at {self.path} - run `septacore init --with-ledger`"
+            )
         lines = self.path.read_text(encoding="utf-8").splitlines()
         return [Bead.from_record(json.loads(line)) for line in lines if line.strip()]
 

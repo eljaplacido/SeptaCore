@@ -50,6 +50,23 @@ def _claims_in(tree: ast.Module) -> list[str]:
     return claims
 
 
+class UndecodableFile(RuntimeError):
+    """TR-9: a file the stage cannot read as UTF-8."""
+
+
+def _decoded(path: Path) -> str:
+    """TR-9: read as UTF-8, or fail naming the file.
+
+    TR-7 anticipated a file that does not PARSE and left the file that does not
+    DECODE, which raises UnicodeDecodeError out of the stage -- a crash where a
+    diagnostic belongs.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise UndecodableFile(f"{path} is not valid UTF-8: {exc}") from exc
+
+
 @dataclass(frozen=True)
 class Traceability:
     """Deterministic map from declared requirements to their test coverage."""
@@ -59,8 +76,10 @@ class Traceability:
     def requirements(self) -> dict[str, Path]:
         """TR-1: every declared EARS identifier and the spec declaring it."""
         declared: dict[str, Path] = {}
-        for document in sorted((self.root / "specs").glob("*.md")):
-            text = document.read_text(encoding="utf-8")
+        # TR-8: recursively. The repository map already recurses over this
+        # same directory, so the two disagreed about what a specification is.
+        for document in sorted((self.root / "specs").rglob("*.md")):
+            text = _decoded(document)
             for match in DECLARATION.finditer(text):
                 declared.setdefault(match.group("id"), document)
         return declared
@@ -73,7 +92,7 @@ class Traceability:
         """
         claims: list[str] = []
         for source in sorted((self.root / "tests").rglob("*.py")):
-            text = source.read_text(encoding="utf-8")
+            text = _decoded(source)
             try:
                 tree = ast.parse(text, filename=str(source))
             except SyntaxError as exc:
@@ -132,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         orphans = traceability.unreferenced()
+    except UndecodableFile as exc:
+        # TR-9: a crash is where a diagnostic belongs.
+        print(f"[traceability] RED - {exc}")
+        return 1
     except UnparseableTestError as exc:
         # TR-7: a file that does not parse contributes no claims, which would
         # otherwise surface as a spurious traceability failure elsewhere.
