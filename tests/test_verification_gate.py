@@ -227,3 +227,42 @@ class TestNoVacuousGreen:
         assert memory_main([]) == 1
         output = capsys.readouterr().out
         assert "GREEN" not in output
+
+
+class TestTheSameGateEverywhere:
+    """SPEC-0010 GT-7, bead septa-95.
+
+    ADR-0002's same-gate invariant after SPEC-0012 DG-10. The gate stopped
+    using `sys.executable` and now resolves an interpreter under the governed
+    root, so a CI job that installs into the runner's ambient Python and then
+    invokes the gate measures nothing at all.
+    """
+
+    WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "check.yml"
+
+    def test_gt7_ci_creates_the_interpreter_the_gate_resolves(self) -> None:
+        from septacore.gate import VENV_LAYOUTS
+
+        workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        roots = {layout[0] for layout in VENV_LAYOUTS}
+
+        assert any(f"venv {root}" in workflow or f"venv {root}\n" in workflow
+                   for root in roots), (
+            "CI does not create an environment the gate can resolve; every "
+            "Python stage would report could-not-measure"
+        )
+
+    def test_gt7_ci_invokes_the_gate_through_that_interpreter(self) -> None:
+        """Creating the environment is not enough: the install and the gate
+        must both go through it, or the gate resolves an empty venv."""
+        workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        # Only invocations, never prose: the workflow's own header comment
+        # names scripts/check.py while explaining the same-gate invariant.
+        gate_lines = [
+            line for line in workflow.splitlines()
+            if "scripts/check.py" in line and line.lstrip().startswith("run:")
+        ]
+
+        assert gate_lines, "CI does not run the gate at all"
+        for line in gate_lines:
+            assert ".venv" in line, f"CI runs the gate outside the venv: {line.strip()}"

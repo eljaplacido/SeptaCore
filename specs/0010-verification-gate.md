@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-42, septa-43
+- **Beads:** septa-42, septa-43, septa-95
 - **Traces to:** AGENTS.md Article I (the gate is the Iron Rail's only oracle),
   Article VI (skills), ADR-0002 (the same-gate invariant), ADR-0003 (Level 1
   quality anchors)
@@ -72,6 +72,26 @@ confused — which is exactly when a triage table is consulted.
   it: a stage that computed nothing has anchored nothing, and saying GREEN
   asserts the opposite. The rule generalises beyond these three, so every
   future stage shall report a denominator and treat zero as unmeasured.
+
+### The same gate, on the machine that runs it
+
+- **GT-7 (Unwanted):** If the continuous-integration environment does not
+  provide an interpreter where the gate resolves one under the governed root,
+  then every Python stage reports *could not measure* and CI is red for a
+  reason that has nothing to do with the code. CI shall therefore create the
+  environment the gate resolves.
+
+  This requirement is a consequence of SPEC-0012 DG-10, and it is the kind of
+  consequence that is invisible until it lands. DG-10 stopped the gate from
+  using `sys.executable`, which is correct for every governed project and
+  quietly false for CI: the workflow ran `pip install -e ".[dev]"` into the
+  runner's ambient Python and then invoked the gate, which now looks for
+  `<root>/.venv` and finds nothing.
+
+  ADR-0002's same-gate invariant — *humans, CI and agents all see the same
+  gate* — survives only if CI is set up the way a developer's checkout is.
+  Article VII states the invariant; this requirement is what makes it true
+  after DG-10.
 
 ### Skill integrity
 
