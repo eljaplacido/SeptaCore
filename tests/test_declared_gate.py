@@ -974,3 +974,37 @@ class TestTheGuardsActuallyGuard:
 
         assert report.overhead_seconds > 0.0, "overhead was reported as zero"
         assert report.overhead_seconds < 0.5
+
+
+class TestTheTreeIsWalkedOnce:
+    """DG-23 in its efficiency form, bead septa-124.
+
+    Measured on a real adoption run: 421ms of harness overhead against a 500ms
+    budget, on a 60-file project. main() computed the census and then called
+    run() per step, which computed it again -- twelve walks of the same tree
+    for eleven steps.
+    """
+
+    def test_dg23_the_census_is_computed_once_per_gate_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from septacore import gate as gate_module
+        from septacore.gate import main as gate_main
+
+        (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
+        declare(tmp_path, [
+            {"name": f"s{i}", "argv": list(OK)} for i in range(4)
+        ])
+
+        calls = 0
+        real = gate_module.census
+
+        def counted(root: Path) -> dict[str, int]:
+            nonlocal calls
+            calls += 1
+            return real(root)
+
+        monkeypatch.setattr(gate_module, "census", counted)
+        gate_main(["--repo", str(tmp_path)])
+
+        assert calls == 1, f"the governed tree was walked {calls} times"

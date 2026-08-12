@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -345,11 +346,20 @@ def is_declared(root: Path) -> bool:
     return (root / DECLARATION).is_file()
 
 
-def run(root: Path, steps: list[Step] | None = None) -> GateReport:
+def run(
+    root: Path,
+    steps: list[Step] | None = None,
+    on_step: Callable[[Step, list[str]], None] | None = None,
+) -> GateReport:
     """Execute the applicable steps and report what actually happened.
 
     An explicit *steps* list is the caller's own claim, so it counts as
     declared; only the built-in fallback is a guess (DG-14).
+
+    *on_step* is called with each step and its resolved argv just before
+    launch, so a caller can print progress without owning the loop -- which is
+    what made the census run once per step and cost 421ms of a 500ms budget on
+    a 60-file project (septa-124).
     """
     run_started = time.perf_counter()
     report = GateReport(
@@ -376,6 +386,11 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
         # and resolves `npm` to `npm.CMD`; subprocess with shell=False cannot
         # launch the bare name and raises. That is PS-11 one layer up.
         argv = [resolved or step.argv[0], *step.argv[1:]]
+        # GT-1: announce the resolved command immediately before launching it,
+        # so a caller can print progress without owning the loop -- owning it
+        # is what made the census run once per step (septa-124).
+        if on_step is not None:
+            on_step(step, argv)
         started = time.perf_counter()
         try:
             completed = subprocess.run(
@@ -615,22 +630,14 @@ def main(argv: list[str] | None = None) -> int:
     # DG-23: main drives its own loop, so it must time its own wall clock.
     # Leaving it at zero prints "overhead 0ms", which is a false measurement
     # rather than a missing one.
-    main_started = time.perf_counter()
-    report = GateReport(root=root, census=census(root), declared=is_declared(root))
-    for step in steps:
-        # GT-1: echo the RESOLVED command, so the gate is auditable without
-        # reading its source and the operator sees what actually launched --
-        # `npm` and `npm.CMD` are different answers to "what ran here" (DG-16).
-        # The guard matches run()'s launchability test rather than a narrower
-        # one, so a step announced is a step attempted.
-        resolved = shutil.which(step.argv[0])
-        launchable = resolved is not None or Path(step.argv[0]).exists()
-        if step.applicable(root) and launchable:
-            command = " ".join([resolved or step.argv[0], *step.argv[1:]])
-            print(f"[check] {step.name}: {command}", flush=True)
-        report.results.extend(run(root, [step]).results)
+    # GT-1: echo the RESOLVED command before each step, so the gate is
+    # auditable without reading its source and the operator sees what actually
+    # launched -- `npm` and `npm.CMD` are different answers (DG-16).
+    def announce(step: Step, argv: list[str]) -> None:
+        print(f"[check] {step.name}: {' '.join(argv)}", flush=True)
 
-    report.wall_seconds = time.perf_counter() - main_started
+    # One call, so the governed tree is walked once (septa-124).
+    report = run(root, steps, on_step=announce)
     for line in summary_lines(report):
         print(line)
     return report.exit_code()
