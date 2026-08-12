@@ -350,11 +350,16 @@ def run(
     root: Path,
     steps: list[Step] | None = None,
     on_step: Callable[[Step, list[str]], None] | None = None,
+    declared: bool | None = None,
 ) -> GateReport:
     """Execute the applicable steps and report what actually happened.
 
-    An explicit *steps* list is the caller's own claim, so it counts as
-    declared; only the built-in fallback is a guess (DG-14).
+    Whether a repository DECLARED its steps is a fact about the REPOSITORY,
+    not about how the caller invoked this function. Treating an explicit
+    *steps* list as the caller's own claim made `declared` always True from
+    gate.main(), which passes one -- so DG-14 never fired in the shipped path
+    and the false GREEN it was written to kill was live again (septa-126).
+    Pass *declared* only to override the root's own answer.
 
     *on_step* is called with each step and its resolved argv just before
     launch, so a caller can print progress without owning the loop -- which is
@@ -365,7 +370,7 @@ def run(
     report = GateReport(
         root=root,
         census=census(root),
-        declared=is_declared(root) if steps is None else True,
+        declared=is_declared(root) if declared is None else declared,
     )
     for step in steps if steps is not None else load_steps(root):
         if not step.applicable(root):
