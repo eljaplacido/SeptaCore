@@ -19,7 +19,17 @@ from pathlib import Path
 ENV_VAR = "SEPTACORE_REPO"
 
 # PO-5: what makes a directory a repository this harness governs at all.
+# PO-1: what makes a directory look like a project ROOT. Deliberately broad:
+# resolution is about finding where a repository begins.
 GOVERNED_MARKERS = ("AGENTS.md", "specs", ".beads", "scripts/check.py")
+
+# PO-13: what proves THIS harness was installed here. Deliberately narrow --
+# only artifacts SeptaCore itself writes. `AGENTS.md` is an emerging
+# cross-vendor convention and `specs/` is a common directory name; both of the
+# operator's target projects carried AGENTS.md for other harnesses and were
+# treated as governed, which is how the built-in stages came to run against
+# repositories that had never heard of SeptaCore.
+INSTALLED_MARKERS = (".septacore.json", ".beads")
 
 
 class UngovernedRepositoryError(RuntimeError):
@@ -97,11 +107,16 @@ def missing_markers(root: Path) -> list[str]:
 
 
 def require_governed(root: Path) -> None:
-    """PO-5: refuse to report on a repository the harness was never installed
-    into. A tree with no artifacts is unmeasured, not green."""
-    missing = missing_markers(root)
-    if len(missing) == len(GOVERNED_MARKERS):
-        raise UngovernedRepositoryError(
-            f"{root} carries none of {', '.join(GOVERNED_MARKERS)} - "
-            "it has no SeptaCore harness installed, so there is nothing to verify"
-        )
+    """PO-5/PO-13: refuse to report on a repository the harness was never
+    installed into.
+
+    A shared filename is a coincidence; an artifact the harness writes is a
+    decision. Only the second is proof.
+    """
+    if any((root / marker).exists() for marker in INSTALLED_MARKERS):
+        return
+    raise UngovernedRepositoryError(
+        f"{root} carries none of {', '.join(INSTALLED_MARKERS)} - the harness "
+        "was never installed here, so there is nothing to verify. Run "
+        "`septacore init` to adopt it"
+    )

@@ -619,3 +619,55 @@ class TestTheHeaderComesFirst:
         header = next(i for i, line in enumerate(lines) if "interpreter:" in line)
         first_step = next(i for i, line in enumerate(lines) if "step-one" in line)
         assert header < first_step, "the interpreter was reported after the run"
+
+
+class TestNoStepRunsUnbounded:
+    """SPEC-0012 DG-20, bead septa-112.
+
+    subprocess.run carried no timeout at any layer, so a hung suite hung the
+    gate forever with no verdict. PS-14 is the precedent: nine minutes, zero
+    bytes on both streams.
+    """
+
+    SLEEP = "import time; time.sleep(30)"
+
+    def test_dg20_a_step_that_exceeds_its_budget_cannot_measure(
+        self, tmp_path: Path
+    ) -> None:
+        step = Step("hangs", (sys.executable, "-c", self.SLEEP), timeout=1.0)
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "could-not-measure"
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg20_the_budget_is_named_in_the_report(self, tmp_path: Path) -> None:
+        step = Step("hangs", (sys.executable, "-c", self.SLEEP), timeout=1.0)
+
+        report = run(tmp_path, [step])
+        text = "\n".join(report_lines(report))
+
+        assert "hangs" in text
+        assert "1" in text and "timeout" in text.lower()
+
+    def test_dg20_the_budget_is_read_from_the_declaration(
+        self, tmp_path: Path
+    ) -> None:
+        declare(tmp_path, [{"name": "slow", "argv": list(OK), "timeout": 12.5}])
+
+        assert load_steps(tmp_path)[0].timeout == 12.5
+
+    def test_dg20_a_step_within_its_budget_is_unaffected(
+        self, tmp_path: Path
+    ) -> None:
+        report = run(tmp_path, [Step("quick", tuple(OK), timeout=60.0)])
+
+        assert report.results[0].status == "passed"
+
+    def test_dg20_an_undeclared_step_still_has_a_finite_budget(self) -> None:
+        """A default of None is how the hang survives a requirement written
+        against it."""
+        from septacore.gate import DEFAULT_TIMEOUT
+
+        assert DEFAULT_TIMEOUT is not None and DEFAULT_TIMEOUT > 0
+        assert Step("plain", tuple(OK)).timeout == DEFAULT_TIMEOUT

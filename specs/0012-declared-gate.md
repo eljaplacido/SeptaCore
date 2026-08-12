@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-111, septa-115
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-111, septa-112, septa-115
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -118,6 +118,29 @@ convention.
   most tools have no contract beyond zero-or-not, and guessing that `2` means
   *could not measure* everywhere would invent the same false precision this
   requirement exists to remove.
+
+### No step runs unbounded
+
+- **DG-20 (Unwanted):** If a step exceeds its wall-clock budget, then the gate
+  shall terminate it and report *could not measure* naming the budget, rather
+  than wait. A step may declare `timeout` in seconds; absent one, a finite
+  default applies.
+
+  `subprocess.run` was called with no `timeout=` at any layer, so a suite that
+  hangs hangs the gate, forever, with no verdict. PS-14 is the precedent and it
+  is not hypothetical: a live call sat for **nine minutes with zero bytes** on
+  both streams before it was killed by hand. PS-14 fixed the cause it knew
+  about — Pi blocking on an open stdin — and left the general case, which is
+  that the gate has no way to stop waiting.
+
+  *Could not measure* rather than *failed*, because the two are genuinely
+  different and the gate cannot tell them apart: a killed step might have been
+  a hang or might have been a legitimate twenty-minute suite. Reporting the
+  budget by name is what lets the operator decide which, and raise it if the
+  answer is the second.
+
+  The default is deliberately generous rather than tight. A budget that kills
+  honest work gets removed, and takes the protection with it.
 
 ### The summary must account for every step
 
