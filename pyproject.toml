@@ -5,10 +5,31 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "septacore"
 version = "0.1.0"
-description = "SeptaCore: progressive seven-plane agentic development harness (Level 0/1 MVH)"
+description = "A repository-native development harness whose gate refuses to claim a result it did not measure"
 requires-python = ">=3.10"
 readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Elja Suhonen" }]
+keywords = ["agents", "tdd", "verification", "governance", "ci", "harness"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+    "Operating System :: OS Independent",
+]
+# ADR-0001: zero runtime dependencies, deliberately. Everything the harness
+# needs at run time is in the standard library.
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/eljaplacido/SeptaCore"
+Source = "https://github.com/eljaplacido/SeptaCore"
+Issues = "https://github.com/eljaplacido/SeptaCore/issues"
 
 [project.scripts]
 # PO-7: one command, so daily operation needs no `python -m` and no

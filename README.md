@@ -530,6 +530,15 @@ project designs against: reasoning about the harness from inside the harness.
 | [`specs/`](specs/) | EARS requirements · [`specs/adr/`](specs/adr/) decisions, including the cancellations |
 | [ADR-0009](specs/adr/0009-the-plateau.md) | Where harness development stops, and the rule that keeps it stopped |
 | [`.pi/skills/`](.pi/skills/) | Executable lifecycle instructions, gated for integrity |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to change this project — the test-first rule, the requirement trail, what is out of scope |
+| [`SECURITY.md`](SECURITY.md) | The trust boundary: the gate executes commands a repository declares. Read before pointing it at code you did not write |
+| [`docs/history/`](docs/history/) | The original blueprint and early research, kept unedited and superseded |
+
+## License
+
+[Apache-2.0](LICENSE). Contributions are welcome — read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) first, because the process is stricter
+than most and enforced by a command rather than by review.
 
 ## The one rule that matters
 
