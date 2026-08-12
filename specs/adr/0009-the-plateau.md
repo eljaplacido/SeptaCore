@@ -1,0 +1,155 @@
+# ADR-0009: The Plateau — Where Harness Development Stops
+
+- **Status:** Accepted
+- **Date:** 2026-08-12
+- **Beads:** septa-91 … septa-99
+- **Relates to:** ADR-0001 (Level 0/1 MVH), ADR-0002 (evidence-gated promotion),
+  ADR-0005 (evidence over aspiration), ADR-0006 (single-repository spine),
+  ADR-0007 (antifragility as a rule about what to write), ADR-0008 (benchmark
+  design)
+
+## Context
+
+The operator's constraint, stated plainly: the harness must become usable on
+real projects of very different complexity — a fresh one and a large in-flight
+one — **without becoming a permanent project of its own**. Small projects must
+not acquire massive overhead. Afterwards, the harness should improve *while*
+being used, which is what its antifragility was for.
+
+Two facts make this decidable rather than a matter of taste.
+
+**The queue is not a clock.** 99 beads exist, 47 are closed, and the open count
+has risen every day the project has been worked. That is Article IX operating
+correctly — every audit converts findings into requirements — but it means
+"finished" can never mean "the ledger is empty". A stopping rule based on
+remaining work is unreachable by construction.
+
+**Self-audit has run out of yield.** Every high-severity defect this project has
+found came from pointing the harness at something that is *not* the harness:
+
+| Defect | Only visible from |
+| :--- | :--- |
+| Three stages printed GREEN over an empty tree (GT-6) | a directory that is not SeptaCore |
+| The gate reported on its own checkout while naming another (PO-4) | a portfolio audit; present in all five projects |
+| A stage that linted zero files reported RED (DG-4/DG-5) | a project not shaped like SeptaCore |
+| **Steps ran under the harness's interpreter (DG-10)** | a project carrying its own environment |
+| **`AGENTS.md` treated as proof the harness is installed (septa-92)** | a project using `AGENTS.md` for another tool |
+
+The last two were measured today, against `archetypeagents/council` and
+`climatenews`. Neither is observable from a repository where governor and
+governed are the same tree. ADR-0005 already named this the standing failure
+mode — *reasoning about the harness from inside the harness* — and it has now
+cost the project twice more.
+
+So the plateau is not "we ran out of ideas". It is: **the instrument that
+produces valid evidence is a foreign repository, and it is currently unplugged.**
+
+## Decision 1 — The plateau is a property, not a feature count
+
+> **The harness stops being the project when it can govern a repository that is
+> not itself, without lying about it.**
+
+Seven exit criteria, each mechanically checkable. Nothing here is a feature
+count and nothing is a matter of opinion.
+
+| | Criterion | How it is verified | Bead |
+| :--- | :--- | :--- | :--- |
+| **P-1** | **One gate.** Every entry point produces the same verdict from the same steps | a test asserts `scripts/check.py` and `septacore check` yield the same `StepResult` set as `gate.run()` for one root | septa-95 |
+| **P-2** | **The verdict is about the governed project** — its root *and* its interpreter | DG-4, DG-8, DG-10…DG-13 green | septa-91 ✅ |
+| **P-3** | **Installed-ness is never inferred from a shared filename** | `require_governed` keys on an artifact only SeptaCore creates, not `AGENTS.md` | septa-92 |
+| **P-4** | **Adoption is one command** that wraps the incumbent gate, never overwrites an existing `AGENTS.md`, and refuses a declaration that would pass vacuously | `septacore init --dry-run` on both target repos, then a run | septa-94 |
+| **P-5** | **No confident falsehoods on a foreign repo** | repo map cannot emit invented content and exit 0; marker matching is case-correct; a missing ledger reports NOT MEASURED rather than crashing | septa-79, septa-80, septa-81 |
+| **P-6** | **Overhead is bounded by a test, not an aspiration** | gate overhead (wall clock minus the sum of step durations) under 500 ms at any repository size, asserted in the suite | septa-84 |
+| **P-7** | **Proof by adoption** | both target repos green under one command, each **wrapping** its own incumbent gate, census naming every language, no false RED and no false GREEN | septa-56, septa-74 |
+
+P-2 landed with this ADR. The remaining six are the whole of harness
+development.
+
+## Decision 2 — What is explicitly *not* in the plateau
+
+Deferring these is the substance of the decision; without the list, the plateau
+is a slogan.
+
+| Group | Beads | Why it waits |
+| :--- | :--- | :--- |
+| **Measurement and instrumentation** | septa-38, 54, 66, 84*, 86, 89 | The run record decides *future* harness changes. It does not make the harness usable, and ADR-0008's "instrument before stress" governs benchmarking, not adoption. (*P-6 needs only the overhead assertion, not the full record.) |
+| **Quality R&D on the harness itself** | septa-19, 23, 32 | The mutation gate measures SeptaCore's own assertion strength. Valuable; not a prerequisite for running a *project's* gate honestly. |
+| **Benchmark arms** | septa-82, 83, 85 | They prove the harness is worth its cost. Adoption produces the corpus they need, so this order is not merely acceptable — it is the only one that yields a real corpus. |
+| **Plane 1 front half** | septa-57, 60 | Intake and the intent→waves compiler. A specification can be written by hand today; this removes typing, not blindness. |
+| **Trigger-gated by design** | septa-39, 41, 58, 63, 65 | Policy seam, episodic ledger, routekit, CARF, security scenarios. Each has a stated trigger that has not fired. Building them early is precisely what ADR-0005 cancelled four capabilities for. |
+| **Generative-loop hardening** | septa-34, 35, 69 | Required only if the harness's *own* agents drive the work. Governing a project through its gate does not touch them. |
+
+## Decision 3 — The rule that makes the plateau hold
+
+A plateau with no rule drifts back into harness development within a week.
+
+> **After the plateau, a harness change requires provenance from a governed
+> project.** A defect observed while governing real work becomes a requirement
+> and a test (Article IX). A defect *imagined* while reading harness source
+> becomes a p3 bead and waits for something real to push back.
+
+This adds no machinery. BL-4 already makes provenance mandatory on every bead;
+the rule narrows what counts as provenance for post-plateau work, which is
+checkable by reading the field and, later, by a gate stage.
+
+**One exception, stated so it cannot be stretched:** a p0 defect in the harness
+found by the harness's own gate remains admissible. Otherwise a broken gate
+could not be repaired, which is the one loop that must never close.
+
+## Decision 4 — Adoption is subtractive, so a small project stays small
+
+The operator's second constraint — *small projects must not get massive
+overhead* — is a design rule, not a hope:
+
+1. **The harness must never require a project to fabricate an artifact to get a
+   verdict.** A two-commit repository must not invent `specs/`, `.pi/skills/`
+   and two memory manifests before it can get lint and tests. Absent paths make
+   a step NOT APPLICABLE (DG-4), never RED.
+2. **`init` on a minimal project writes a declaration and nothing else.** The
+   specification, memory and skill stages become applicable when the project
+   asks for them, not before.
+3. **The measured ceiling is P-6.** 332 ms was the whole gate on a two-file
+   project; 0.2 ms loads the steps; the census costs 5 ms at 28 files and
+   152 ms at 1,334. If harness overhead ever exceeds 500 ms, that is a defect
+   with a test attached, not a tolerable regression.
+
+## Decision 5 — One install, many governed repositories
+
+The adoption model is **a single installed harness plus a per-project
+declaration**. The harness's source is never copied into a governed project.
+
+Three reasons, none of them aesthetic: ADR-0006 makes the spine one repository
+and extensions out-of-tree; ADR-0001's zero-runtime-dependency stance means
+there is nothing to vendor *for*; and two copies drift, which is the failure
+mode this repository exists to make visible.
+
+**The known risk, recorded rather than discovered later:** an editable install
+from the development checkout means every governed project rides whatever
+branch that checkout is on. Governing three projects from a mid-edit tree is a
+way to produce three inexplicable verdicts. The mitigation is a pinned release,
+and the plateau is precisely the point at which pinning becomes possible.
+
+## Consequences
+
+The harness will be **used before it is proven**, and that is a deliberate
+inversion of ADR-0008's instinct.
+
+**The strongest argument against this decision**, stated fairly: SeptaCore's own
+suite strength is unmeasured. The last measurement was a **24.5% mutation
+score**; eight confirmed gaps were closed and twenty-nine survivors remain
+unverified. Adopting an unproven harness onto a project the operator needs to
+recover is a real risk, and if the harness's honesty rules are themselves weakly
+tested, a false GREEN on `climatenews` is worse than no gate at all.
+
+It is accepted for one reason: on a foreign repository the gate's job is to run
+**that project's own verification** and report it honestly. That depends on the
+honesty rules — DG-4, DG-5, DG-7, DG-8, DG-10…DG-13, GT-6 — every one of which
+is now bound to a test, rather than on SeptaCore's mutation score. `climatenews`
+already has a better gate than SeptaCore's built-ins, with its own four-value
+exit contract; wrapping it borrows its rigour rather than replacing it.
+
+The failure mode to watch, and the signal that this ADR was wrong: if the first
+month of governed use produces defects that a mutation gate would have caught in
+the harness itself, then P-6 was the wrong ceiling and septa-19 belonged inside
+the plateau. That is a measurable claim, and it supersedes this decision if it
+happens.

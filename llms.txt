@@ -47,6 +47,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - ADR-0006 - Single-Repository Scope, and the Extension Boundary
 - ADR-0007 - Antifragility, Security, Context Discipline, and Delivery Targets
 - ADR-0008 - Benchmark Design
+- ADR-0009 - The Plateau — Where Harness Development Stops
 
 ## Conventions
 
