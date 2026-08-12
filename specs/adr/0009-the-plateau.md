@@ -67,7 +67,39 @@ count and nothing is a matter of opinion.
 | **P-11** | **No step runs unbounded** | every step carries a wall-clock timeout; a hung suite yields a verdict, not a hang | septa-112 |
 | **P-12** | **The honesty rules kill their mutants** | mutation testing scoped to `gate.py` and DG-4…DG-19 plus GT-6 — not the whole codebase. A surviving mutant there is a rule that reads correct and is not | septa-19 (scoped) |
 
-## The plateau was reached on 2026-08-12
+## P-5 did not hold for six commits, and that is recorded here
+
+Between #46 and #48 the plateau's own no-false-GREEN criterion was **false**,
+and it was false because of a change made while claiming the plateau.
+
+#46 collapsed the gate's per-step loop into a single `run(root, steps, ...)`
+call, to stop the census walking the tree twelve times. `run()` treated an
+explicit *steps* list as the caller's own claim and set `declared=True` — and
+`gate.main()` always passes one. DG-14's entire branch became unreachable from
+the command line, so a built-in gate that ran 1 of 6 steps printed:
+
+```
+[check] 1 step(s) ran, 5 not applicable, 0 could not measure
+[check] GREEN - all applicable steps passed          exit=0
+```
+
+That is verbatim the report SPEC-0012's motivation quotes, live again for six
+commits. It was found by an adversarial audit, not by the suite.
+
+**The lesson is about the tests, not the bug.** Every DG-14 test built a
+`GateReport` by hand with `declared=False`, or called `run(root)` with no
+steps. Neither shape is what the product does. *A unit test that constructs the
+state it is testing cannot notice that nothing produces that state* — so the
+requirement was traced, mutation-covered, and untrue of the product, and the
+mutation catalog killed its DG-14 mutant against tests exercising an
+unreachable branch.
+
+This is recorded rather than quietly fixed because "all twelve criteria hold"
+is a claim about a moment, and a reader is entitled to know the claim has
+already been wrong once. What makes it recoverable is that the criterion was
+written down at all: the audit had something specific to test.
+
+## The plateau was reached on 2026-08-12, and re-verified after five merges
 
 All twelve criteria hold. P-7, the capstone, was run for real against both
 target repositories rather than argued:
@@ -86,6 +118,22 @@ target repositories rather than argued:
 Neither project was made to fabricate an artifact. Each got exactly one file,
 and each kept its own gate — which is the whole claim SPEC-0012 was written
 to support, now demonstrated rather than asserted.
+
+**Re-verified after the five merges that followed** (#46 … #50), because a
+plateau claimed once and never re-checked is a claim about the past:
+
+| | re-run | first run |
+| :--- | :--- | :--- |
+| `council` | 11 of 11, GREEN, overhead 211 ms | 11 of 11, GREEN, 166 ms |
+| `climatenews` | 2 of 2, GREEN, overhead **199 ms** | 2 of 2, GREEN, 461 ms |
+| SeptaCore | 6 of 6, GREEN, overhead 11 ms | 6 of 6, GREEN, 7 ms |
+| Mutation catalog | 16 of 16 killed | 16 of 16 |
+
+Four criteria were also re-checked by direct experiment rather than by reading
+the code: three entry points produce one verdict (P-1); a repository carrying
+only `AGENTS.md` is refused (P-3); `--dry-run` on a step that writes a file
+leaves no file (P-9); and a 60-second step under a 2-second budget returns in
+2.3 s as *could not measure* (P-11).
 
 **Three things this run found, recorded rather than smoothed over:**
 
