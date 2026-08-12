@@ -31,7 +31,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+      # GT-7: the gate resolves an interpreter under the GOVERNED root
+      # (SPEC-0012 DG-10), never sys.executable. A runner that installs into
+      # its ambient Python and then invokes the gate measures nothing: every
+      # Python stage reports could-not-measure. CI is therefore set up the way
+      # a developer's checkout is, which is what keeps ADR-0002's same-gate
+      # invariant true rather than merely stated.
+      - name: Create the interpreter the gate resolves
+        run: python -m venv .venv
       - name: Install harness with dev tooling
-        run: pip install -e ".[dev]"
+        run: .venv/bin/python -m pip install -e ".[dev]"
       - name: Run the deterministic gate
-        run: python scripts/check.py
+        run: .venv/bin/python scripts/check.py
