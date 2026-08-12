@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105, septa-111, septa-115
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -90,6 +90,47 @@ convention.
 - **DG-8 (Unwanted):** If a step's executable cannot be found, then the gate
   shall report *could not measure* for that step rather than a failure,
   because a missing toolchain is not a defect in the code under test.
+
+### A wrapped gate keeps its own meaning
+
+- **DG-17 (Ubiquitous):** A step may declare an `exit_map` from exit code to
+  outcome — `passed`, `failed`, `could-not-measure` or `regressed` — so a gate
+  that already has an exit contract keeps it when it is wrapped.
+
+  Measured, and the irony is the point. `climatenews/scripts/verify.sh` exits
+  `0/1/2/3` for pass / blocking failure / could not measure / advisory ratchet
+  grew. **That is the contract DG-7 was adopted from**, quoted in this
+  specification's own motivation. Wrapping it renders:
+
+  ```
+  child exits 2 ("could not measure")     -> [check] RED - verify (exit 2)   gate exit=1
+  child exits 3 ("advisory ratchet grew") -> [check] RED - verify (exit 3)   gate exit=1
+  ```
+
+  The harness borrowed a four-value contract and then flattened it in the one
+  operation — wrapping an incumbent — that the declared gate exists to perform.
+  A gate that mislabels *could not measure* as RED trains its operator to stop
+  reading the word, which is how DG-7 fails in practice rather than in theory.
+
+- **DG-18 (Unwanted):** If a step declares no `exit_map`, or the child returns
+  a code the map does not name, then zero shall mean passed and every other
+  code shall mean failed. The gate shall not infer a meaning it was not told:
+  most tools have no contract beyond zero-or-not, and guessing that `2` means
+  *could not measure* everywhere would invent the same false precision this
+  requirement exists to remove.
+
+### The summary must account for every step
+
+- **DG-19 (Ubiquitous):** The summary shall account for every step attempted —
+  ran, not applicable, and could not measure — so the three numbers add up to
+  the number of steps the gate was given.
+
+  Measured: a run of two steps, both unmeasurable, printed
+  `[check] 0 step(s) ran, 0 not applicable`. Two steps vanished between the
+  declaration and the summary. DG-6 exists so a narrowed gate is visible rather
+  than inferred; a summary whose arithmetic does not close is narrowing that
+  hides itself, and DG-15 made the could-not-measure bucket much easier to
+  land in.
 
 ### The gate may not crash on the repository it is verifying
 
