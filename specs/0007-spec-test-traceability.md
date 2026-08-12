@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-10
+- **Beads:** septa-10, septa-110
 - **Traces to:** ADR-0003 (Level 1 quality anchors), AGENTS.md Article I
   (coverage theater is forbidden), Article III (code traceable to a spec)
 
@@ -63,6 +63,17 @@ fundamental property first: that the requirement is not simply forgotten.
   the test module; a file that does not parse must be reported rather than
   silently contributing no references, which would otherwise convert a
   syntax error into a spurious traceability failure elsewhere.
+
+- **TR-8 (Ubiquitous):** Specifications shall be discovered recursively under
+  `specs/`, so a project that groups them in subdirectories is not silently
+  reported as having none. The repository map already recurses over the same
+  directory, so the two disagreed about what a specification is.
+
+- **TR-9 (Unwanted):** If a file under `specs/` or `tests/` cannot be decoded
+  as UTF-8, then the gate shall fail naming that file. TR-7 anticipated this
+  for a file that does not *parse* and left the file that does not *decode*,
+  which raises `UnicodeDecodeError` out of the stage instead — a crash where a
+  diagnostic belongs.
 
 ## Residual weakness, stated rather than implied
 

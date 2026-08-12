@@ -301,7 +301,8 @@ class TestConsoleEntryPoint:
     ) -> None:
         from septacore.cli import main as cli_main
 
-        assert cli_main(["--repo", str(tmp_path), "ready"]) == 1
+        # DG-7: refusing to measure is 2, never 1 (septa-103).
+        assert cli_main(["--repo", str(tmp_path), "ready"]) == 2
         assert "NOT MEASURED" in capsys.readouterr().out
 
     def test_po8_repo_is_accepted_after_the_subcommand_too(
@@ -385,7 +386,7 @@ class TestDogfoodDefects:
         (tmp_path / "AGENTS.md").write_text("# c\n", encoding="utf-8")
         (tmp_path / "MEMORY.md").write_text("x" * 9000, encoding="utf-8")
         (tmp_path / "USER.md").write_text("y" * 5000, encoding="utf-8")
-        assert cli_main(["memory", "--repo", str(tmp_path)]) == 1
+        assert cli_main(["memory", "--repo", str(tmp_path)]) == 2
         assert "GREEN" not in capsys.readouterr().out
 
 

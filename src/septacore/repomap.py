@@ -46,9 +46,18 @@ class RepoMap:
 
     root: Path
 
+    def describes_this_repository(self) -> bool:
+        """RM-9: is this a repository the map can honestly describe?"""
+        return (self.root / "src" / "septacore").is_dir()
+
     def modules(self) -> list[Entry]:
         """RM-2: every module under src/septacore with its docstring summary."""
         package = self.root / "src" / "septacore"
+        if not package.is_dir():
+            raise UnmappableRepository(
+                f"{self.root} has no src/septacore; this map describes only "
+                "SeptaCore's own layout"
+            )
         entries: list[Entry] = []
         for source in sorted(package.rglob("*.py")):
             relative = source.relative_to(package).with_suffix("")
@@ -122,12 +131,21 @@ class RepoMap:
         return target
 
 
+class UnmappableRepository(RuntimeError):
+    """RM-9/RM-10: the map cannot describe this repository truthfully."""
+
+
 def _summary(source: Path) -> str:
     """First docstring line of a module, or a fallback naming the gap."""
     try:
         tree = ast.parse(source.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError):
-        return "unparseable module"
+    except SyntaxError as exc:
+        # RM-10: a module that does not compile is a fact about the repository.
+        # Summarising it as "unparseable module" maps a broken tree as a
+        # healthy one, and the map is injected into every call thereafter.
+        raise UnmappableRepository(f"{source} does not parse: {exc}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise UnmappableRepository(f"{source} cannot be read: {exc}") from exc
     doc = ast.get_docstring(tree)
     if not doc:
         return "undocumented module"
@@ -151,6 +169,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_map = RepoMap(root=Path(args.root).resolve())
+
+    # RM-9: refuse rather than emit a map of a repository that does not exist.
+    if not repo_map.describes_this_repository():
+        print(
+            f"[repo-map] COULD NOT MEASURE - {repo_map.root} has no "
+            "src/septacore/, and this map describes only SeptaCore's own "
+            "layout. Nothing was written"
+        )
+        return 2
 
     if args.write:
         print(f"[repo-map] wrote {repo_map.write()}")

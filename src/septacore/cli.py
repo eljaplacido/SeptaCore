@@ -20,7 +20,7 @@ import argparse
 from pathlib import Path
 
 from septacore import adopt, gate, memory, repomap, skills, traceability
-from septacore.beads import BeadsLedger, _format, default_ledger_path
+from septacore.beads import BeadsLedger, LedgerNotFound, _format, default_ledger_path
 from septacore.repo import UngovernedRepositoryError, require_governed, resolve_root
 
 
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         require_governed(root)
     except UngovernedRepositoryError as exc:
         print(f"[septacore] NOT MEASURED - {exc}")
-        return 1
+        return 2
 
     root_arg = ["--root", str(root)]
     try:
@@ -138,6 +138,11 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"created {bead.id}: {bead.title}")
             return 0
+    except LedgerNotFound as exc:
+        # BL-9: an absent ledger is a repository that has not adopted it, not
+        # a broken one. Exit 2 keeps DG-7's meaning: could not measure.
+        print(f"[septacore] NOT MEASURED - {exc}")
+        return 2
     except KeyError as exc:
         print(f"error: no such bead {exc}")
         return 1
