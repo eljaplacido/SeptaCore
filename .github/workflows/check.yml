@@ -43,3 +43,20 @@ jobs:
         run: .venv/bin/python -m pip install -e ".[dev]"
       - name: Run the deterministic gate
         run: .venv/bin/python scripts/check.py
+
+  # SPEC-0008 MU-7: a separate job, not a stage of the gate. It costs one
+  # pytest run per mutant, and a check that adds minutes to every local run
+  # gets bypassed -- which is how a bypassed check protects nothing.
+  mutants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Create the interpreter the gate resolves
+        run: python -m venv .venv
+      - name: Install harness with dev tooling
+        run: .venv/bin/python -m pip install -e ".[dev]"
+      - name: Do the honesty rules kill their mutants?
+        run: .venv/bin/python -m septacore.mutation
