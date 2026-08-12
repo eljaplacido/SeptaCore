@@ -490,3 +490,105 @@ class TestLaunchFailures:
         assert report.results[0].status == "passed", (
             "a PATHEXT shim was resolved by which() and launched by bare name"
         )
+
+
+class TestAWrappedGateKeepsItsMeaning:
+    """SPEC-0012 DG-17/DG-18/DG-19, beads septa-111 and septa-115.
+
+    climatenews/scripts/verify.sh exits 0/1/2/3 -- the contract DG-7 was
+    adopted from -- and wrapping it flattened every non-zero to RED. The
+    harness borrowed a four-value contract and destroyed it in the one
+    operation the declared gate exists to perform.
+    """
+
+    @staticmethod
+    def _exits(code: int) -> tuple[str, ...]:
+        return (sys.executable, "-c", f"raise SystemExit({code})")
+
+    VERIFY_SH = {"0": "passed", "1": "failed", "2": "could-not-measure", "3": "regressed"}
+
+    def test_dg17_a_mapped_could_not_measure_is_not_red(self, tmp_path: Path) -> None:
+        step = Step("verify", self._exits(2), exit_map=self.VERIFY_SH)
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "could-not-measure"
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg17_a_mapped_ratchet_regression_is_not_red(self, tmp_path: Path) -> None:
+        step = Step("verify", self._exits(3), exit_map=self.VERIFY_SH)
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "regressed"
+        assert report.exit_code() == EXIT_REGRESSED
+
+    def test_dg17_a_mapped_failure_is_still_red(self, tmp_path: Path) -> None:
+        report = run(tmp_path, [Step("verify", self._exits(1), exit_map=self.VERIFY_SH)])
+
+        assert report.exit_code() == EXIT_FAILED
+
+    def test_dg17_a_mapped_zero_still_passes(self, tmp_path: Path) -> None:
+        report = run(tmp_path, [Step("verify", self._exits(0), exit_map=self.VERIFY_SH)])
+
+        assert report.exit_code() == EXIT_PASS
+
+    def test_dg17_the_map_is_read_from_the_declaration(self, tmp_path: Path) -> None:
+        declare(tmp_path, [{
+            "name": "verify",
+            "argv": list(self._exits(2)),
+            "exit_map": self.VERIFY_SH,
+        }])
+
+        steps = load_steps(tmp_path)
+
+        assert steps[0].exit_map == self.VERIFY_SH
+
+    def test_dg18_an_unmapped_code_is_still_a_failure(self, tmp_path: Path) -> None:
+        """The gate must not infer a meaning it was not told: most tools have
+        no contract beyond zero-or-not."""
+        report = run(tmp_path, [Step("plain", self._exits(2))])
+
+        assert report.results[0].status == "failed"
+        assert report.exit_code() == EXIT_FAILED
+
+    def test_dg18_a_code_outside_the_map_falls_back(self, tmp_path: Path) -> None:
+        step = Step("verify", self._exits(7), exit_map=self.VERIFY_SH)
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "failed"
+
+    def test_dg19_the_summary_accounts_for_every_attempted_step(
+        self, tmp_path: Path
+    ) -> None:
+        """Measured: two unmeasurable steps printed '0 step(s) ran, 0 not
+        applicable'. Two steps vanished between declaration and summary."""
+        steps = [
+            Step("ok", tuple(OK)),
+            Step("gone", ("definitely-not-a-real-executable-xyz",)),
+            Step("skipped", tuple(OK), requires=("absent",)),
+        ]
+
+        report = run(tmp_path, steps)
+        summary = next(line for line in report_lines(report) if "step(s) ran" in line)
+
+        assert "1 step(s) ran" in summary
+        assert "1 not applicable" in summary
+        assert "1 could not measure" in summary
+
+    def test_dg19_the_three_buckets_sum_to_the_steps_attempted(
+        self, tmp_path: Path
+    ) -> None:
+        steps = [
+            Step("ok", tuple(OK)),
+            Step("gone", ("definitely-not-a-real-executable-xyz",)),
+            Step("skipped", tuple(OK), requires=("absent",)),
+            Step("bad", tuple(FAIL)),
+        ]
+
+        report = run(tmp_path, steps)
+
+        assert len(report.ran) + len(report.skipped) + len(report.unmeasured) == len(
+            steps
+        )

@@ -65,6 +65,24 @@ count and nothing is a matter of opinion.
 | **P-9** | **First contact neither executes nor mutates the repository** | `--dry-run` prints the resolved argv, cwd and interpreter of every applicable step and runs nothing | septa-114, septa-108 |
 | **P-10** | **The summary's arithmetic closes** | attempted = ran + not-applicable + could-not-measure, all three printed | septa-115 |
 | **P-11** | **No step runs unbounded** | every step carries a wall-clock timeout; a hung suite yields a verdict, not a hang | septa-112 |
+| **P-12** | **The honesty rules kill their mutants** | mutation testing scoped to `gate.py` and DG-4…DG-19 plus GT-6 — not the whole codebase. A surviving mutant there is a rule that reads correct and is not | septa-19 (scoped) |
+
+**P-12 is the quality criterion, and it is here because the other eleven rest
+on it.** Every one of them is "true" only as far as the handful of tests
+written for it, and this repository's own record shows what that is worth: the
+last mutation measurement was **24.5%** with 29 survivors never verified, and
+on the day this ADR was written DG-14, DG-15 and DG-16 all had to be added
+*even though* DG-4, DG-5 and DG-6 were already bound to tests. "Bound to a
+test" has twice failed to mean "correct", in the direction of green.
+
+It is deliberately scoped to the honesty surface rather than the whole
+codebase, which keeps it hours rather than the full mutation-gate programme.
+Broader quality and all long-horizon measurement stay deferred under
+Decision 2: they are statistical claims needing a corpus, seeds and a power
+analysis, and they cannot run until the harness works on real repositories —
+which is what this plateau delivers. The order is not a dodge; it is the only
+non-circular one, and `council` and `climatenews` are two of the four corpus
+strata ADR-0008 asks for.
 
 P-2 landed with this ADR. The rest are the whole of harness development.
 

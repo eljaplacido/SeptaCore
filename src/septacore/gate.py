@@ -33,6 +33,8 @@ EXIT_COULD_NOT_MEASURE = 2
 EXIT_REGRESSED = 3
 
 KINDS = frozenset({"blocking", "advisory", "ratchet"})
+# DG-17: the outcomes a declared exit_map may name.
+OUTCOMES = frozenset({"passed", "failed", "could-not-measure", "regressed"})
 
 # DG-9: extensions worth naming in the census. A language present here with
 # no blocking step touching it is reported, never silently ignored.
@@ -63,10 +65,22 @@ class Step:
     cwd: str = "."
     kind: str = "blocking"
     requires: tuple[str, ...] = ()
+    # DG-17: how this step's own exit codes map onto the four outcomes. Keys
+    # are exit codes as strings, because that is what JSON object keys are.
+    exit_map: dict[str, str] = field(default_factory=dict)
 
     def applicable(self, root: Path) -> bool:
         """DG-4: every required path must exist under the governed root."""
         return all((root / required).exists() for required in self.requires)
+
+    def outcome(self, code: int) -> str:
+        """DG-17/DG-18: what this step's exit code means.
+
+        Undeclared, and for any code the map does not name, zero means passed
+        and everything else means failed -- the gate does not infer a contract
+        it was not told.
+        """
+        return self.exit_map.get(str(code), "passed" if code == 0 else "failed")
 
 
 @dataclass(frozen=True)
@@ -90,11 +104,19 @@ class GateReport:
 
     @property
     def ran(self) -> list[StepResult]:
-        return [r for r in self.results if r.status in {"passed", "failed"}]
+        return [
+            r for r in self.results
+            if r.status in {"passed", "failed", "regressed"}
+        ]
 
     @property
     def skipped(self) -> list[StepResult]:
         return [r for r in self.results if r.status == "not-applicable"]
+
+    @property
+    def unmeasured(self) -> list[StepResult]:
+        """DG-19: the bucket that used to vanish from the summary."""
+        return [r for r in self.results if r.status == "could-not-measure"]
 
     def exit_code(self) -> int:
         """DG-5/DG-7: the contract, in precedence order."""
@@ -106,6 +128,9 @@ class GateReport:
             if result.status == "failed" and result.step.kind == "blocking":
                 return EXIT_FAILED
         if any(r.status == "failed" for r in self.results):
+            return EXIT_REGRESSED
+        # DG-17: a wrapped gate's own "advisory grew" survives the wrapping.
+        if any(r.status == "regressed" for r in self.results):
             return EXIT_REGRESSED
         # DG-14: last, so a genuine RED always outranks a partial fit.
         if not self.declared and self.skipped:
@@ -195,12 +220,23 @@ def load_steps(root: Path) -> list[Step]:
         kind = raw.get("kind", "blocking")
         if kind not in KINDS:
             raise DeclarationError(f"step {name!r}: kind must be one of {sorted(KINDS)}")
+        exit_map = raw.get("exit_map", {})
+        if not isinstance(exit_map, dict) or not all(
+            isinstance(k, str) and v in OUTCOMES for k, v in exit_map.items()
+        ):
+            # DG-17: an outcome the gate does not know is a declaration error,
+            # not a silently ignored key.
+            raise DeclarationError(
+                f"step {name!r}: exit_map must map exit codes to "
+                f"{sorted(OUTCOMES)}"
+            )
         steps.append(Step(
             name=name,
             argv=tuple(argv),
             cwd=raw.get("cwd", "."),
             kind=kind,
             requires=tuple(raw.get("requires", ())),
+            exit_map=exit_map,
         ))
     return steps
 
@@ -268,7 +304,7 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
             # must never crash on the repository it is verifying.
             report.results.append(StepResult(step, "could-not-measure"))
             continue
-        status = "passed" if completed.returncode == 0 else "failed"
+        status = step.outcome(completed.returncode)  # DG-17/DG-18
         # DG-12: classify AFTER the fact, so a green run pays nothing for it.
         if status == "failed" and not _module_is_importable(step, root):
             status = "could-not-measure"
@@ -321,6 +357,10 @@ def report_lines(report: GateReport) -> list[str]:
                 f"[check] COULD NOT MEASURE {result.step.name} - "
                 f"{result.step.argv[0]} not found"
             )
+        elif result.status == "regressed":
+            lines.append(
+                f"[check] REGRESSED - {result.step.name} (exit {result.exit_code})"
+            )
         elif result.status == "failed":
             lines.append(
                 f"[check] {'RED' if result.step.kind == 'blocking' else 'REGRESSED'}"
@@ -328,7 +368,11 @@ def report_lines(report: GateReport) -> list[str]:
             )
 
     ran, skipped = len(report.ran), len(report.skipped)
-    lines.append(f"[check] {ran} step(s) ran, {skipped} not applicable")
+    unmeasured = len(report.unmeasured)
+    lines.append(
+        f"[check] {ran} step(s) ran, {skipped} not applicable, "
+        f"{unmeasured} could not measure"
+    )
 
     # DG-11: an absent environment is not a licence to borrow the harness's, so
     # say what would fix it rather than leaving could-not-measure unexplained.
