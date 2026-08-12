@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100
+- **Beads:** septa-49, septa-67, septa-78, septa-91, septa-100, septa-105
 - **Traces to:** SPEC-0010 (the gate's own contract, GT-1..GT-6),
   SPEC-0011 (portable operation), ADR-0006 (single-repo spine),
   AGENTS.md Article I (the gate is the only oracle)
@@ -90,6 +90,31 @@ convention.
 - **DG-8 (Unwanted):** If a step's executable cannot be found, then the gate
   shall report *could not measure* for that step rather than a failure,
   because a missing toolchain is not a defect in the code under test.
+
+### The gate may not crash on the repository it is verifying
+
+- **DG-15 (Unwanted):** If a step cannot be launched at all, then the gate shall
+  report *could not measure* for that step and continue, never raise. A launch
+  failure is DG-8's missing toolchain in a different disguise, and an
+  unhandled traceback is the one verdict that helps nobody.
+
+  Three launch failures are known and each was reachable from a declaration a
+  reasonable operator would write:
+
+  - **A shim executable.** `shutil.which("npm")` resolves `npm.CMD` through
+    `PATHEXT`, so DG-8's guard passes; `subprocess.run(["npm", …])` with
+    `shell=False` then raises `FileNotFoundError`. Measured on this machine.
+    This is PS-11 one layer up — Pi was installed as `pi.cmd` and taught the
+    same lesson about *resolution*; the gate learned it for the guard and not
+    for the launch. The step must therefore be executed by the **resolved**
+    path, never by the bare name.
+  - **A `cwd` that does not exist.** A declaration naming `src/frontend` in a
+    repository that has moved it raises rather than reporting.
+  - **Anything else the OS refuses** — permissions, a directory named as an
+    executable, an interrupted shim.
+
+- **DG-16 (Ubiquitous):** A step shall be executed by the path `shutil.which`
+  resolved, so the thing the gate checked for is the thing the gate ran.
 
 ### A guess that partly fits is not a verdict
 

@@ -11,6 +11,7 @@ linted zero files and reported RED -- is only reachable from outside.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -419,3 +420,73 @@ class TestAGuessThatPartlyFits:
 
         assert "septacore init" in text
         assert "5" in text, "the count of inapplicable built-ins is not reported"
+
+
+class TestLaunchFailures:
+    """SPEC-0012 DG-15/DG-16, bead septa-105.
+
+    `shutil.which("npm")` resolves `npm.CMD` through PATHEXT, so DG-8's guard
+    passes and `subprocess.run(["npm", ...])` then raises. PS-11 taught this
+    lesson for resolution; the gate had learned it for the guard and not for
+    the launch.
+    """
+
+    def test_dg15_a_step_that_cannot_be_launched_cannot_measure(
+        self, tmp_path: Path
+    ) -> None:
+        """A directory is resolvable as a path and unlaunchable as a program,
+        which is the shim failure without needing npm installed."""
+        (tmp_path / "notaprogram").mkdir()
+        step = Step("shim", (str(tmp_path / "notaprogram"),))
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "could-not-measure"
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg15_a_missing_cwd_cannot_measure_rather_than_raise(
+        self, tmp_path: Path
+    ) -> None:
+        step = Step("moved", tuple(OK), cwd="src/frontend")
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "could-not-measure"
+
+    def test_dg15_one_unlaunchable_step_does_not_stop_the_others(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "notaprogram").mkdir()
+        steps = [
+            Step("shim", (str(tmp_path / "notaprogram"),)),
+            Step("real", tuple(OK)),
+        ]
+
+        report = run(tmp_path, steps)
+
+        assert [r.status for r in report.results] == ["could-not-measure", "passed"]
+
+    @pytest.mark.skipif(os.name != "nt", reason="PATHEXT shims are a Windows shape")
+    def test_dg16_a_step_is_executed_by_its_resolved_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The gate must run the thing it checked for.
+
+        This is verified on Windows only, and deliberately so. The gap between
+        *resolvable* and *launchable* is created by PATHEXT: `shutil.which`
+        finds `shim.cmd` for the bare name `shim`, and `subprocess` with
+        shell=False cannot launch it. On POSIX both agree, so the mutation is
+        equivalent there and no test can kill it -- the same interpreter- and
+        platform-conditional verification SPEC-0009 records for KN-2/KN-5.
+        """
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        shim = bin_dir / "shim.cmd"
+        shim.write_bytes(b"@echo off\r\nexit /b 0\r\n")
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+        report = run(tmp_path, [Step("shim", ("shim",))])
+
+        assert report.results[0].status == "passed", (
+            "a PATHEXT shim was resolved by which() and launched by bare name"
+        )

@@ -244,13 +244,30 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
             report.results.append(StepResult(step, "not-applicable"))
             continue
         # DG-8: a missing toolchain is not a defect in the code under test.
-        if shutil.which(step.argv[0]) is None and not Path(step.argv[0]).exists():
+        resolved = shutil.which(step.argv[0])
+        if resolved is None and not Path(step.argv[0]).exists():
             report.results.append(StepResult(step, "could-not-measure"))
             continue
-        completed = subprocess.run(
-            list(step.argv), cwd=root / step.cwd, check=False,
-            stdin=subprocess.DEVNULL,  # PS-14
-        )
+        # DG-15: a declaration naming a directory the repository has since
+        # moved must report, not raise.
+        workdir = root / step.cwd
+        if not workdir.is_dir():
+            report.results.append(StepResult(step, "could-not-measure"))
+            continue
+        # DG-16: run the thing we checked for. `shutil.which` honours PATHEXT
+        # and resolves `npm` to `npm.CMD`; subprocess with shell=False cannot
+        # launch the bare name and raises. That is PS-11 one layer up.
+        argv = [resolved or step.argv[0], *step.argv[1:]]
+        try:
+            completed = subprocess.run(
+                argv, cwd=workdir, check=False,
+                stdin=subprocess.DEVNULL,  # PS-14
+            )
+        except OSError:
+            # DG-15: any launch the OS refuses is could-not-measure. The gate
+            # must never crash on the repository it is verifying.
+            report.results.append(StepResult(step, "could-not-measure"))
+            continue
         status = "passed" if completed.returncode == 0 else "failed"
         # DG-12: classify AFTER the fact, so a green run pays nothing for it.
         if status == "failed" and not _module_is_importable(step, root):
@@ -269,11 +286,16 @@ def _module_is_importable(step: Step, root: Path) -> bool:
     argv = step.argv
     if len(argv) < 3 or argv[1] != "-m":
         return True
-    probe = subprocess.run(
-        [argv[0], "-c", f"import {argv[2]}"],
-        cwd=root / step.cwd, check=False,
-        stdin=subprocess.DEVNULL, capture_output=True,
-    )
+    try:
+        probe = subprocess.run(
+            [shutil.which(argv[0]) or argv[0], "-c", f"import {argv[2]}"],
+            cwd=root / step.cwd, check=False,
+            stdin=subprocess.DEVNULL, capture_output=True,
+        )
+    except OSError:
+        # The step itself launched, so this probe failing tells us nothing.
+        # Leave the failure classified as a failure rather than inventing one.
+        return True
     return probe.returncode == 0
 
 
