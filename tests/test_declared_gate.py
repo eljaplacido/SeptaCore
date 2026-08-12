@@ -1008,3 +1008,55 @@ class TestTheTreeIsWalkedOnce:
         gate_main(["--repo", str(tmp_path)])
 
         assert calls == 1, f"the governed tree was walked {calls} times"
+
+
+class TestDG14ThroughTheRealEntryPoint:
+    """septa-126. Every other DG-14 test builds a GateReport by hand with
+    declared=False, so the requirement was traced, mutation-covered, and untrue
+    of the product: gate.main() passes steps explicitly to run(), which treated
+    an explicit list as the caller's own claim and set declared=True.
+
+    A unit test that constructs the state it is testing cannot notice that
+    nothing produces that state.
+    """
+
+    def test_dg14_a_partly_applicable_builtin_run_is_not_green_end_to_end(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Through gate.main(), the way an operator reaches it.
+
+        The built-in list is stubbed rather than used verbatim so that one step
+        genuinely PASSES and one is genuinely skipped -- which is the shape that
+        produced `1 step(s) ran, 5 not applicable / GREEN` on a real project.
+        Using the real built-ins here would report could-not-measure instead,
+        and the test would pass without binding anything.
+        """
+        from septacore import gate as gate_module
+        from septacore.gate import main as gate_main
+
+        (tmp_path / ".beads").mkdir()
+
+        monkeypatch.setattr(gate_module, "builtin_steps", lambda root: [
+            Step("applies", tuple(OK)),
+            Step("does not apply", tuple(OK), requires=("absent",)),
+        ])
+
+        code = gate_main(["--repo", str(tmp_path)])
+        output = capsys.readouterr().out
+
+        assert "GREEN" not in output, (
+            "the built-in gate reported GREEN having skipped part of itself"
+        )
+        assert code == EXIT_COULD_NOT_MEASURE
+
+    def test_dg14_run_reads_the_root_rather_than_the_call_shape(
+        self, tmp_path: Path
+    ) -> None:
+        """The defect in one line: whether a repository DECLARED its steps is a
+        fact about the repository, not about how the caller invoked run()."""
+        from septacore.gate import load_steps, run
+
+        assert run(tmp_path, load_steps(tmp_path)).declared is False
+
+        declare(tmp_path, [{"name": "x", "argv": list(OK)}])
+        assert run(tmp_path, load_steps(tmp_path)).declared is True
