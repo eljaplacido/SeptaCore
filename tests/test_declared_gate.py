@@ -47,7 +47,7 @@ class TestDeclaration:
     def test_dg1_a_repository_without_a_declaration_gets_the_builtins(
         self, tmp_path: Path
     ) -> None:
-        assert load_steps(tmp_path) == builtin_steps()
+        assert load_steps(tmp_path) == builtin_steps(tmp_path)
 
     def test_dg1_a_declaration_replaces_the_builtins(self, tmp_path: Path) -> None:
         declare(tmp_path, [{"name": "wrap", "argv": ["npm", "run", "check"]}])
@@ -204,11 +204,13 @@ class TestCensus:
 
 
 class TestBuiltinHonesty:
-    def test_dg4_every_path_a_builtin_step_names_is_in_its_requires(self) -> None:
+    def test_dg4_every_path_a_builtin_step_names_is_in_its_requires(
+        self, tmp_path: Path
+    ) -> None:
         """septa-78 in its final form: `requires` covering only some of the
         paths in argv let a step run against absent ones and report RED for
         having measured nothing."""
-        for step in builtin_steps():
+        for step in builtin_steps(tmp_path):
             named = {
                 part for part in step.argv[1:]
                 if not part.startswith("-") and "." not in part.split("/")[-1]
@@ -239,3 +241,116 @@ class TestBuiltinHonesty:
 
         assert counts == {"Python": 1}
         assert elapsed < 0.25, f"census walked the pruned tree ({elapsed:.3f}s)"
+
+
+class TestTheInterpreter:
+    """SPEC-0012 DG-10..DG-13, bead septa-91.
+
+    Found by pointing the harness at two of the operator's real projects.
+    `builtin_steps()` bound the interpreter to `sys.executable` -- the
+    environment the HARNESS is installed in -- so every Python step ran the
+    wrong dependency set against a repository it named correctly.
+    """
+
+    @staticmethod
+    def _venv(root: Path, name: str = ".venv") -> Path:
+        """Create a plausible virtualenv layout and return its interpreter.
+
+        The Windows layout is created on every platform deliberately: the
+        resolver must know both layouts regardless of where it runs, so this
+        test is identical on the 3.10 and 3.13 CI legs and on Windows.
+        """
+        interpreter = root / name / "Scripts" / "python.exe"
+        interpreter.parent.mkdir(parents=True, exist_ok=True)
+        interpreter.write_text("", encoding="utf-8")
+        return interpreter
+
+    def test_dg10_builtin_python_steps_use_the_governed_roots_interpreter(
+        self, tmp_path: Path
+    ) -> None:
+        interpreter = self._venv(tmp_path)
+
+        pythons = {
+            step.argv[0] for step in builtin_steps(tmp_path) if "-m" in step.argv
+        }
+
+        assert pythons == {str(interpreter)}
+        assert sys.executable not in pythons, (
+            "the harness's own interpreter reached a foreign project's gate"
+        )
+
+    def test_dg10_a_posix_layout_is_resolved_too(self, tmp_path: Path) -> None:
+        interpreter = tmp_path / ".venv" / "bin" / "python"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_text("", encoding="utf-8")
+
+        assert {s.argv[0] for s in builtin_steps(tmp_path) if "-m" in s.argv} == {
+            str(interpreter)
+        }
+
+    def test_dg10_dot_venv_wins_over_venv(self, tmp_path: Path) -> None:
+        preferred = self._venv(tmp_path, ".venv")
+        self._venv(tmp_path, "venv")
+
+        assert {s.argv[0] for s in builtin_steps(tmp_path) if "-m" in s.argv} == {
+            str(preferred)
+        }
+
+    def test_dg11_without_a_project_interpreter_python_steps_cannot_measure(
+        self, tmp_path: Path
+    ) -> None:
+        """No environment in the governed root is not a licence to guess. It
+        must report could-not-measure rather than borrow the harness's."""
+        (tmp_path / "tests").mkdir()
+
+        report = run(tmp_path, [s for s in builtin_steps(tmp_path) if "-m" in s.argv])
+
+        statuses = {r.status for r in report.results}
+
+        assert report.results, "no steps were produced at all"
+        assert "could-not-measure" in statuses
+        assert not statuses & {"passed", "failed"}, (
+            f"a step ran without a project interpreter: {statuses}"
+        )
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg11_the_remedies_are_named(self, tmp_path: Path) -> None:
+        (tmp_path / "tests").mkdir()
+        report = run(tmp_path, [s for s in builtin_steps(tmp_path) if "-m" in s.argv])
+
+        text = "\n".join(report_lines(report))
+
+        assert ".septacore.json" in text, "the declaration remedy is not named"
+        assert "interpreter" in text.lower()
+
+    def test_dg12_an_unimportable_module_cannot_measure_rather_than_fail(
+        self, tmp_path: Path
+    ) -> None:
+        """`python -m ruff` with no ruff installed exits non-zero and is
+        indistinguishable from a lint failure by exit code alone."""
+        step = Step("lint", (sys.executable, "-m", "septacore_not_a_real_module"))
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "could-not-measure"
+        assert report.exit_code() == EXIT_COULD_NOT_MEASURE
+
+    def test_dg12_a_real_module_failing_is_still_a_failure(
+        self, tmp_path: Path
+    ) -> None:
+        """The classification must not swallow genuine red. `json` imports
+        cleanly, so a non-zero exit from it is a real defect."""
+        step = Step("real", (sys.executable, "-m", "json", "/does/not/exist.json"))
+
+        report = run(tmp_path, [step])
+
+        assert report.results[0].status == "failed"
+        assert report.exit_code() == EXIT_FAILED
+
+    def test_dg13_the_header_names_the_resolved_interpreter(
+        self, tmp_path: Path
+    ) -> None:
+        interpreter = self._venv(tmp_path)
+        report = run(tmp_path, [Step("noop", tuple(OK))])
+
+        assert str(interpreter) in "\n".join(report_lines(report))

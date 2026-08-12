@@ -22,7 +22,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -107,9 +106,46 @@ class GateReport:
         return EXIT_PASS
 
 
-def builtin_steps() -> list[Step]:
+# DG-10: where a governed project keeps its own interpreter, most-preferred
+# first. Both layouts are probed on every platform: the harness may run on
+# Windows against a checkout created on POSIX, and a wrong guess here is the
+# defect this list exists to close.
+VENV_LAYOUTS: tuple[tuple[str, ...], ...] = (
+    (".venv", "Scripts", "python.exe"),
+    (".venv", "bin", "python"),
+    ("venv", "Scripts", "python.exe"),
+    ("venv", "bin", "python"),
+)
+
+
+def project_interpreter(root: Path) -> Path | None:
+    """DG-10: the governed project's own interpreter, or None.
+
+    Never falls back to `sys.executable`. That is the interpreter the *harness*
+    is installed in, and running a project's suite under it verifies the
+    harness's dependency set while naming the project's repository.
+    """
+    for layout in VENV_LAYOUTS:
+        candidate = root.joinpath(*layout)
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def expected_interpreter(root: Path) -> Path:
+    """DG-11: the path a missing environment would occupy, for the diagnostic.
+
+    Used as argv[0] when no interpreter exists, so DG-8's could-not-measure
+    reports the absent path by name instead of the gate guessing.
+    """
+    layout = VENV_LAYOUTS[0] if os.name == "nt" else VENV_LAYOUTS[1]
+    return root.joinpath(*layout)
+
+
+def builtin_steps(root: Path) -> list[Step]:
     """DG-1: what a repository that has declared nothing still gets."""
-    py = sys.executable
+    resolved = project_interpreter(root)
+    py = str(resolved if resolved is not None else expected_interpreter(root))
     return [
         # `requires` must cover EVERY path the argv names. Requiring only
         # `src` let ruff run against absent `tests`/`scripts` and exit E902 --
@@ -129,7 +165,7 @@ def load_steps(root: Path) -> list[Step]:
     """DG-1/DG-2/DG-3: declared steps, or the built-in ones."""
     declaration = root / DECLARATION
     if not declaration.is_file():
-        return builtin_steps()
+        return builtin_steps(root)
 
     try:
         payload = json.loads(declaration.read_text(encoding="utf-8"))
@@ -195,16 +231,42 @@ def run(root: Path, steps: list[Step] | None = None) -> GateReport:
             list(step.argv), cwd=root / step.cwd, check=False,
             stdin=subprocess.DEVNULL,  # PS-14
         )
-        report.results.append(StepResult(
-            step, "passed" if completed.returncode == 0 else "failed",
-            completed.returncode,
-        ))
+        status = "passed" if completed.returncode == 0 else "failed"
+        # DG-12: classify AFTER the fact, so a green run pays nothing for it.
+        if status == "failed" and not _module_is_importable(step, root):
+            status = "could-not-measure"
+        report.results.append(StepResult(step, status, completed.returncode))
     return report
+
+
+def _module_is_importable(step: Step, root: Path) -> bool:
+    """DG-12: can the step's interpreter import the module it was asked to run?
+
+    `python -m ruff` with no ruff installed exits non-zero exactly like a lint
+    failure does. Only the import tells the two apart, and a missing tool is
+    DG-8's could-not-measure rather than a defect in the code under test.
+    """
+    argv = step.argv
+    if len(argv) < 3 or argv[1] != "-m":
+        return True
+    probe = subprocess.run(
+        [argv[0], "-c", f"import {argv[2]}"],
+        cwd=root / step.cwd, check=False,
+        stdin=subprocess.DEVNULL, capture_output=True,
+    )
+    return probe.returncode == 0
 
 
 def report_lines(report: GateReport) -> list[str]:
     """DG-6/DG-9: the summary that makes a narrowed gate visible."""
     lines = [f"[check] repository: {report.root}"]
+
+    # DG-13: name the environment for the same reason PO-4 names the root -- a
+    # run against the wrong one must be visible in the header, not inferred.
+    interpreter = project_interpreter(report.root)
+    if interpreter is not None:
+        lines.append(f"[check] interpreter: {interpreter}")
+
     for result in report.results:
         if result.status == "not-applicable":
             missing = ", ".join(
@@ -225,6 +287,18 @@ def report_lines(report: GateReport) -> list[str]:
 
     ran, skipped = len(report.ran), len(report.skipped)
     lines.append(f"[check] {ran} step(s) ran, {skipped} not applicable")
+
+    # DG-11: an absent environment is not a licence to borrow the harness's, so
+    # say what would fix it rather than leaving could-not-measure unexplained.
+    if interpreter is None and any(
+        r.status == "could-not-measure" and "-m" in r.step.argv
+        for r in report.results
+    ):
+        lines.append(
+            f"[check] no interpreter under the governed root - create "
+            f"{expected_interpreter(report.root).parent.parent.name}, or declare "
+            f"steps in {DECLARATION}"
+        )
 
     if report.census:
         covered = " ".join(
