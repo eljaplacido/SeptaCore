@@ -1,6 +1,6 @@
 # SeptaCore Architecture — Live Plane Status
 
-The blueprint (`Agentic Development Harness Blueprint.md`) is the original
+The blueprint (`docs/history/Agentic Development Harness Blueprint.md`) is the original
 aspiration and is kept unedited as the historical input. **This document is
 what is actually true**, and it is the one to trust where the two disagree.
 
