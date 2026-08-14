@@ -160,6 +160,13 @@ validation errors need to be fed back to the model as a repair prompt.
 Neither has happened. `_coerce` is
 [figure: strategies.coerce_lines](../../FIGURES.md) lines and fully tested.
 
+*This sentence read "`_coerce` is 25 lines" — undated, present tense — and it
+stayed 25 for exactly as long as the decoder validated nothing. PS-15 and PS-16
+moved it, and the key moved with it, which is the only reason the trigger above
+still means what it says: the whole argument for keeping this code rather than
+adopting Pydantic is that it is small, so its size is load-bearing and a
+restated number would have gone stale inside the change that falsified it.*
+
 ## Consequences
 
 Adding a language is now a contract change requiring a superseding ADR,

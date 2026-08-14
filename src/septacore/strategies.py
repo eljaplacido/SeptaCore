@@ -14,11 +14,13 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
-from typing import Any, get_args, get_origin, get_type_hints
+from types import UnionType
+from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from septacore.agents.base import GenerativeCall
 
@@ -49,6 +51,14 @@ _CLOSING_FENCE = re.compile(r"^\s*`{3,}\s*$")
 # reading the words (PS-18).
 REFUSAL = "refusal"
 DECODE = "decode"
+
+# PS-16: annotation forms the decoder walks as sequences.
+_SEQUENCE_ORIGINS: tuple[Any, ...] = (Sequence, MutableSequence)
+
+# PS-15: the JSON scalars, and the containers that declare a shape without
+# naming an element type.
+_SCALARS: tuple[type, ...] = (str, int, float, bool, type(None))
+_BARE_CONTAINERS: tuple[type, ...] = (list, tuple, set, frozenset, dict)
 
 
 
@@ -522,28 +532,261 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-def _coerce(value: Any, annotation: Any) -> Any:
-    """Structural coercion of decoded JSON into the declared annotation."""
-    if annotation is Any or annotation is None:
+def _is_union(origin: Any) -> bool:
+    """Both spellings of one type: `Optional[X]`/`Union[X, Y]` and `X | Y`."""
+    return origin is Union or origin is UnionType
+
+
+def _coerce(value: Any, annotation: Any, path: str = "$") -> Any:
+    """Decode JSON into the declared annotation, validating leaves (PS-15/PS-16).
+
+    ``path`` accumulates the position of the value inside the payload so a
+    rejection can name the field rather than the exception that leaked out of
+    the loop. Raises ``TypeError``, never ``PiDecodeError`` directly, so
+    ``decode_payload`` keeps wrapping it into the message PS-9 requires.
+    """
+    # KN-3: an unannotated generative method degrades to `Any` -- the compiler
+    # substitutes it (agents/base.py), so `Any` is the absence of a contract.
+    if annotation is Any:
         return value
+    # PEP 484: `None` in an annotation means `NoneType`. Treating it as the
+    # absence of a contract accepted every payload while `_type_name` rendered
+    # it as `null` -- the PS-20 divergence, in the one annotation that spells
+    # itself the same as "nothing declared".
+    if annotation is None:
+        annotation = type(None)
     origin = get_origin(annotation)
-    if origin is tuple:
-        args = get_args(annotation)
-        item_type = args[0] if args else Any
-        return tuple(_coerce(item, item_type) for item in value)
-    if origin is list:
-        args = get_args(annotation)
-        item_type = args[0] if args else Any
-        return [_coerce(item, item_type) for item in value]
+    # A bare `tuple`/`list` is still a sequence declaration, just one that
+    # names no element type.
+    if origin is tuple or annotation is tuple:
+        return tuple(_coerce_sequence(value, annotation, path))
+    if origin is list or annotation is list or origin in _SEQUENCE_ORIGINS:
+        return _coerce_sequence(value, annotation, path)
+    # PS-16: JSON has no set literal, so an array is the only payload a set
+    # annotation can ever receive. The bare form previously rejected every
+    # payload that exists and the parameterised form returned a `list`
+    # wearing a `set` annotation -- both directions of the same divergence.
+    if origin in (set, frozenset) or annotation in (set, frozenset):
+        items = _coerce_sequence(value, annotation, path)
+        try:
+            return (origin or annotation)(items)
+        except TypeError as exc:
+            # An unparameterised `set` states no element contract, so the
+            # payload is what decides. That is a model failure and owes the
+            # PS-15 diagnostic, not `unhashable type: 'dict'` leaked out of a
+            # constructor.
+            raise TypeError(
+                f"{path}: expected a set of hashable values matching "
+                f"{_type_name(annotation)}, got an element that is not: {exc}"
+            ) from None
+    if origin is dict or annotation is dict:
+        return _coerce_mapping(value, annotation, path)
+    if _is_union(origin):
+        return _coerce_union(value, annotation, path)
+    if origin is Literal:
+        return _coerce_literal(value, annotation, path)
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        return _coerce_enum(value, annotation, path)
     if is_dataclass(annotation) and isinstance(annotation, type):
         if not isinstance(value, dict):
-            raise TypeError(f"expected an object for {annotation.__name__}")
+            # PS-15: this site named neither the path nor the received type,
+            # so a nested contract given a string and one given a number
+            # produced byte-identical diagnostics.
+            raise TypeError(
+                f"{path}: expected an object of type {annotation.__name__}, "
+                f"got {type(value).__name__}"
+            )
         hints = get_type_hints(annotation)
         known = {f.name for f in fields(annotation)}
         kwargs = {
-            key: _coerce(item, hints.get(key, Any))
+            key: _coerce(item, hints.get(key, Any), f"{path}.{key}")
             for key, item in value.items()
             if key in known
         }
         return annotation(**kwargs)
+    # PS-15: the leaf. Gated on `origin is None` deliberately -- on Python
+    # 3.10 `isinstance(dict[str, int], type)` is True and `isinstance` against
+    # a parameterised generic then raises, so an unguarded check here would
+    # behave differently on the two interpreter legs CI runs.
+    if origin is None and isinstance(annotation, type):
+        return _coerce_leaf(value, annotation, path)
+    # Everything else falls through unexamined, exactly as it did before this
+    # change. `Callable`, `Mapping`, `TypedDict`, `Annotated` and unresolved
+    # type variables reach here and are returned as-is while `_type_name`
+    # renders them by `repr`. That is a divergence between what is rendered and
+    # what is enforced; it is out of scope for PS-15/PS-16, which are about
+    # leaves, and it is named here so the hole is not mistaken for a decision.
+    return value
+
+
+def _coerce_sequence(value: Any, annotation: Any, path: str) -> list[Any]:
+    """PS-16: a sequence is declared, so only a JSON array satisfies it.
+
+    JSON arrays decode to `list` and to nothing else, so this single guard
+    covers every way the old code silently produced a plausible sequence from
+    something that was not one: a `str` shredded into one element per
+    character, a JSON object yielding its keys and discarding its values, and
+    a number leaking `'int' object is not iterable` out of the loop below.
+
+    A fixed-length `tuple[X, Y]` is a different declaration from a variadic
+    `tuple[X, ...]` and is decoded as one. Applying `args[0]` to every element
+    made `tuple[str, int]` reject `["a", 1]` -- its own valid payload -- while
+    checking no arity made it accept any number of elements.
+    """
+    args = get_args(annotation)
+    if get_origin(annotation) is tuple and args and Ellipsis not in args:
+        expected = _type_name(annotation)
+        if not isinstance(value, list):
+            raise TypeError(
+                f"{path}: expected an array matching {expected}, "
+                f"got {type(value).__name__}"
+            )
+        if len(value) != len(args):
+            raise TypeError(
+                f"{path}: expected {len(args)} elements for {expected}, "
+                f"got {len(value)}"
+            )
+        return [
+            _coerce(item, item_type, f"{path}[{index}]")
+            for index, (item, item_type) in enumerate(zip(value, args, strict=True))
+        ]
+    item_type = args[0] if args else Any
+    if not isinstance(value, list):
+        raise TypeError(
+            f"{path}: expected an array of {_type_name(item_type)}, "
+            f"got {type(value).__name__}"
+        )
+    return [
+        _coerce(item, item_type, f"{path}[{index}]")
+        for index, item in enumerate(value)
+    ]
+
+
+def _coerce_mapping(value: Any, annotation: Any, path: str) -> dict[Any, Any]:
+    """PS-15: `dict[K, V]` declares a key type and a value type, so both bind.
+
+    JSON object keys are always strings, so `dict[int, str]` is a contract no
+    payload can satisfy. The key is validated rather than assumed, and the
+    resulting rejection is a property of JSON -- named in SPEC-0003's residual
+    weaknesses so the diagnostic is not read as a model failure.
+    """
+    args = get_args(annotation)
+    key_type, value_type = args if len(args) == 2 else (Any, Any)
+    if not isinstance(value, dict):
+        raise TypeError(
+            f"{path}: expected an object of {_type_name(annotation)}, "
+            f"got {type(value).__name__}"
+        )
+    return {
+        _coerce(key, key_type, f"{path}.{key} (key)"): _coerce(
+            item, value_type, f"{path}.{key}"
+        )
+        for key, item in value.items()
+    }
+
+
+def _coerce_union(value: Any, annotation: Any, path: str) -> Any:
+    """PS-15: a union is a set of alternatives, all of them checked.
+
+    Unions fell through to `return value`, so `str | None` accepted `12345`
+    unexamined -- the exact permissiveness PS-15 was written to close, left
+    open inside PS-15's own implementation.
+
+    Two things beyond that, both of them PS-15's own complaint reappearing one
+    level up. An arm the payload *already* satisfies wins before any arm that
+    would convert it, because trying arms in declaration order let PS-15's
+    float carve-out turn `2` into `2.0` under `float | int` when the `int` arm
+    matched exactly. And when exactly one arm is structured -- a dataclass or a
+    container, something with an inside -- its rejection is the union's
+    rejection, because `$: expected Inner | null, got dict` discards which
+    field failed and reports two different failures identically.
+    """
+    arms = get_args(annotation)
+    for arm in arms:
+        if arm in _SCALARS and type(value) is arm:
+            return value
+    failures: list[tuple[Any, Exception]] = []
+    for arm in arms:
+        if arm is type(None):
+            if value is None:
+                return None
+            continue
+        try:
+            return _coerce(value, arm, path)
+        except (TypeError, ValueError) as exc:
+            failures.append((arm, exc))
+    structured = [arm for arm in arms if _is_structured(arm)]
+    if len(structured) == 1:
+        for arm, exc in failures:
+            if arm is structured[0]:
+                raise exc
+    raise TypeError(
+        f"{path}: expected {_type_name(annotation)}, got {type(value).__name__}"
+    )
+
+
+def _is_structured(annotation: Any) -> bool:
+    """PS-15: an arm with an inside, whose rejection has a leaf to point at."""
+    if is_dataclass(annotation) and isinstance(annotation, type):
+        return True
+    origin = get_origin(annotation)
+    return origin is not None and (
+        origin in _BARE_CONTAINERS or origin in _SEQUENCE_ORIGINS
+    )
+
+
+def _coerce_literal(value: Any, annotation: Any, path: str) -> Any:
+    """PS-15: a `Literal` admits its declared values and no others.
+
+    Compared by type as well as equality, because `True == 1` in Python and a
+    JSON boolean would otherwise satisfy `Literal[1]`.
+    """
+    for admissible in get_args(annotation):
+        if type(value) is type(admissible) and value == admissible:
+            return value
+    raise TypeError(f"{path}: expected {_type_name(annotation)}, got {value!r}")
+
+
+def _coerce_enum(value: Any, annotation: type, path: str) -> Any:
+    """PS-15: an `Enum` field holds a member, so the payload carries its value.
+
+    Returns the member, not the raw value: the annotation says the field holds
+    a `Color`, and a caller is entitled by that annotation to assume so.
+
+    Compared by type as well as equality, exactly as `_coerce_literal` and
+    `_coerce_leaf` are, because `True == 1` and `hash(True) == hash(1)` in
+    Python: `annotation(value)` resolves through a dict keyed by member value,
+    so a payload of `true` would otherwise return the member whose value is 1.
+    """
+    for member in annotation:
+        if type(value) is type(member.value) and value == member.value:
+            return member
+    raise TypeError(f"{path}: expected {_type_name(annotation)}, got {value!r}")
+
+
+def _coerce_leaf(value: Any, annotation: type, path: str) -> Any:
+    """PS-15: a scalar leaf must be the type the annotation declares.
+
+    Python's own numeric relations get both carve-outs backwards, so both are
+    explicit rather than trusted to `isinstance`.
+    """
+    # `isinstance(True, int)` is True, so a bare check accepts `true` for an
+    # integer field. JSON has a distinct boolean; the contract does too.
+    if annotation in (int, float) and isinstance(value, bool):
+        raise TypeError(f"{path}: expected {annotation.__name__}, got bool")
+    # `isinstance(1, float)` is False and JSON has one numeric type, so
+    # without this the literal `2` fails a float field. PEP 484 says an int is
+    # acceptable where a float is declared.
+    if annotation is float and isinstance(value, int):
+        return float(value)
+    # The same argument runs the other way and was applied in one direction
+    # only: `3.0` and `3` are the same number written twice, and a JSON writer
+    # chooses between them freely. `3.5` remains a rejection -- what the
+    # annotation constrains is the value, not its spelling.
+    if annotation is int and isinstance(value, float) and value.is_integer():
+        return int(value)
+    if not isinstance(value, annotation):
+        raise TypeError(
+            f"{path}: expected {annotation.__name__}, got {type(value).__name__}"
+        )
     return value

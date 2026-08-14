@@ -76,6 +76,40 @@ mutating a prompt that must derive solely from docstrings.
   the call's `return_type`, tolerating markdown code fences.
 - **PS-9 (Unwanted):** If the payload cannot be decoded into `return_type`,
   then the strategy shall raise `PiDecodeError` naming the expected type.
+- **PS-15 (Unwanted):** If a decoded value does not match its declared
+  annotation at a leaf — a scalar of a type other than the one annotated,
+  `null` where the annotation is not optional, or a JSON value that is not an
+  array where a sequence is declared — then the strategy shall raise
+  `PiDecodeError` naming the field path, the declared type, and the type
+  received. Structure is not the contract; the annotation is (Article II
+  rule 3). A decoder that validates shape alone returns an instance of the
+  declared *class* whose fields hold values of the wrong *type*, and every
+  caller downstream is entitled by that annotation to assume otherwise.
+
+  Two carve-outs are normative rather than incidental, because Python's own
+  type relations get both backwards. A JSON boolean shall **not** satisfy an
+  `int` or `float` annotation, even though `bool` is a subclass of `int` and
+  a naive `isinstance` check therefore accepts `true` for an integer field.
+  An integer shall satisfy a `float` annotation, because `isinstance(1, float)`
+  is `False` and JSON has one numeric type, so without this the literal `2`
+  fails a `float` field. The same reasoning binds in the other direction and
+  the first implementation applied it in one only: a JSON number whose value is
+  integral shall satisfy an `int` annotation, so `3.0` is accepted for a `count`
+  field and `3.5` is not. What the annotation constrains is the value, and
+  `3.0` and `3` are the same number written twice.
+
+  The message shall name the field path, the declared type, and the type
+  received **at every rejection site**, including the one that rejects a
+  non-object where a nested dataclass is declared. That site named none of the
+  three, so a nested contract given a string and one given a number produced
+  byte-identical diagnostics and no test covered either.
+- **PS-16 (Unwanted):** If a sequence is declared and a string is received,
+  then the strategy shall raise rather than iterate the value. A `str` against
+  `tuple[str, ...]` yields one element per character — a plan of nineteen
+  single-letter steps that satisfies every structural check and every
+  `isinstance(steps, tuple)` assertion downstream. A JSON object received in
+  the same position shall likewise raise rather than yield its keys and
+  silently discard its values.
 - **PS-17 (Unwanted):** If the assistant text cannot be decoded into
   `return_type`, then `PiDecodeError` shall carry the complete assistant text,
   the declared return type, and the terminating stop reason as typed
@@ -249,6 +283,12 @@ The converse case is a residual weakness and is named below rather than fixed.
 
 ## Residual weakness, stated rather than implied
 
+**A JSON object cannot key a non-string dict.** `dict[K, V]` is enforced, and
+JSON object keys are always strings, so `dict[int, str]` is a contract no
+payload can satisfy. The decoder rejects it at the key rather than pretending;
+it is named here because the rejection is a property of JSON, not a model
+failure, and the diagnostic should not be read as one.
+
 **A turn with more than one text-bearing message.** PS-23 takes the stop reason
 from the terminating message and the text from the last message that carried
 any. When a complete answer is followed by truncated trailing prose, the pair
@@ -258,6 +298,53 @@ messages was intended as the reply — choosing by content is precisely what
 PS-18 prohibits — so the honest behaviour is to report the turn as truncated
 and preserve the whole text under PS-17. Deferred until a real stream exhibits
 it; the fixture that would prove it is currently constructible only by hand.
+
+### PS-15 provenance
+
+Measured, not reasoned. An external benchmark (agentlab, ADR-0008) drove
+`TriageAgent -> PiStrategy -> Pi` across two fifty-run model screens on
+2026-08-11. Twelve runs per screen died in `PiInvocationError` before reaching
+the decoder, leaving **38** that reached it. Of those, **37 decoded
+successfully** and one was not valid JSON. Of the 37, **13** on one screen and
+**14** on the other carried values that violate the annotations `TaskPlan`
+itself declares — `steps: tuple[str, ...]` and `open_questions: tuple[str, ...]`
+holding lists of objects. **The decoder rejected none of them.** Permissiveness
+against a known-violating payload was 100%: 13 of 13, and 14 of 14.
+
+`typed_ok=True` was therefore never evidence of a typed plan. It was evidence
+that a `TaskPlan` had been *constructed*, which the shipped decoder can do from
+almost any JSON object carrying the right keys. The artifacts are the decoded
+objects themselves rather than a reconstruction: each run's `workdir/plan.json`
+and the post-decode `workdir/typed.json`.
+
+**A figure in circulation is wrong and this specification does not repeat it.**
+The violation count is 13/14 of 37, not 26 of 38. Recounted independently over
+the preserved workdirs, 26 is the count of *well-typed* plans under the
+benchmark's own predicate, and that predicate omits `open_questions` entirely —
+which is why the benchmark reports 11 violations for the screen where the full
+annotation set gives 14. The three-run gap is exactly the runs that violate
+`open_questions` and nothing else. Two measurements of different properties,
+one of them the arithmetic complement of the other, were being quoted as the
+same number.
+
+One honest qualifier belongs here, and it is larger than a qualifier. The
+harness stated the contract incompletely in the same runs: `describe_type`
+rendered `tuple[str, ...]` as bare `tuple`, so the prompt asked for a `tuple`
+and never named the element type. **The recount under PS-19 shows that every
+one of the 28 violating runs violated only that unrendered clause, and none
+violated any constraint the prompt did state.** These measurements are
+therefore not evidence that models violate declared contracts; the violated
+clause was not in the contract. What survives, and survives intact, is the
+property this requirement is actually about: the decoder accepted every plan
+the checks reject — 75 of 75 decoded, 28 of them violating the annotations
+`TaskPlan` declares, permissiveness 1.00 — which is a defect in `_coerce`
+whatever the model was told.
+
+An earlier revision of this paragraph said the renderer correction "is filed
+separately rather than bundled here", and nothing was filed. It is now PS-19,
+and PS-15 is downstream of it: tightening the decoder while the prompt still
+says `tuple` converts a silent wrong answer into a loud rejection of a
+defensible one, which moves the failure rather than removing it.
 
 ### PS-14 provenance
 
