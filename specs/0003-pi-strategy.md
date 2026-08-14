@@ -145,6 +145,105 @@ mutating a prompt that must derive solely from docstrings.
   without its parameters asks the model for a strictly weaker contract than
   the decoder enforces, and every resulting rejection is charged to the model
   for an omission of ours.
+- **PS-20 (Unwanted):** If the decoder would reject a value at some position
+  in the declared annotation, then the rendered contract shall have stated the
+  constraint that rejects it. The renderer and the decoder are two walks over
+  one annotation tree and shall not diverge in either direction **over the
+  supported annotation set enumerated below**: no constraint shall be enforced
+  that was not rendered, and no constraint shall be rendered that is not
+  enforced.
+
+  An annotation **outside** that set shall raise `UnsupportedAnnotationError`,
+  naming the unsupported form, from `describe_type` and from `decode_payload`
+  alike. It shall never pass through unexamined. `UnsupportedAnnotationError`
+  is deliberately **not** a `PiDecodeError`: it reports a defect in an agent's
+  own return annotation, not a model that answered badly, and the two must not
+  reach a caller wearing one type. It is raised by the renderer as well as the
+  decoder so that the defect is found before a token is spent rather than
+  after.
+
+  This shall be verified by a test that walks one shared corpus of annotations
+  through both `describe_type` and `_coerce`, asserting for every supported
+  form that what is rendered is what is enforced in both directions, and
+  asserting the raise for forms outside the set — so the two walks cannot
+  drift apart again, and the set cannot silently regrow a hole, without the
+  gate turning red.
+
+  **The corpus shall be discriminating, not merely representative.** For every
+  supported form it shall carry cases whose rejected payloads fail when that
+  form's branch is wrong — a form present only in cases no mutant of its branch
+  can break is a guard that cannot reach the violation it guards against, and
+  it certifies the branch while testing nothing about it. Concretely: an `Enum`
+  shall be represented by an integer-valued member set as well as a
+  string-valued one, with the JSON booleans among the integer case's rejected
+  payloads; a `Literal` shall be represented over mixed member types, booleans
+  included; and an `Enum` whose members are not JSON scalars shall appear among
+  the forms the bound refuses. This clause is provenance rather than
+  decoration: the single string-valued `Enum` case that stood here could reach
+  neither of the two holes recorded below, both of which were live while this
+  requirement's own guard test was green.
+
+  **The supported set**, enumerated rather than described:
+
+  - `Any`, and the absence of an annotation, which KN-3 degrades to `Any`:
+    no contract, every payload admitted.
+  - `None` / `NoneType`: JSON's `null`, and only `null`.
+  - The JSON scalars `str`, `int`, `float`, `bool`, with PS-15's two numeric
+    carve-outs.
+  - The bare containers `list`, `tuple`, `set`, `frozenset`, `dict`: a JSON
+    array (or, for `dict`, an object) with no element contract.
+  - `list[X]`, `Sequence[X]`, `MutableSequence[X]`, `tuple[X, ...]`, a
+    fixed-length `tuple[X1, …, Xn]`, and `dict[K, V]`, over supported
+    parameters.
+  - `set[X]` and `frozenset[X]` where `X` decodes to a hashable value: a
+    scalar, `None`, a `Literal`, an `Enum`, or a union of those. `Any` is
+    admitted here and guarded at decode time instead, where the payload is
+    what decides, exactly as the unparameterised `set` is.
+    `set[dict[str, int]]` is a contract no payload can satisfy — Python cannot
+    put a decoded JSON object into a set — so it is outside the supported set
+    rather than a runtime surprise leaking `unhashable type: 'dict'` out of a
+    constructor and charging it to the model.
+  - Unions in both spellings, `Optional[X]` and `X | Y`, over supported arms.
+  - `Literal[…]` over JSON scalars, and `Enum` subclasses **every one of whose
+    member values is a JSON scalar**. An `Enum`'s rendered contract is the
+    values its members carry (PS-19), so a member holding a tuple, a list, a
+    dict, or any other object renders a Python `repr` — `(1, 2) | (3, 4)` —
+    that no model can emit, and the decoder then rejects every payload that
+    exists. That is the `Path`/`datetime` case wearing an `Enum`, and it is
+    refused the same way and from both walks, rather than rendered by `repr`
+    and enforced against nothing.
+  - Dataclasses whose every field annotation is itself in this set.
+
+  Everything else is outside it, and these five are named because each was
+  found passing through unexamined: `Callable`, `Mapping` and its relatives,
+  `TypedDict`, `Annotated`, and unresolved type variables. So are scalar
+  classes JSON has no literal for (`Path`, `datetime`, `Decimal`), whose
+  decoder branch rejects every payload that can exist, and `tuple[()]`, which
+  renders as bare `tuple` and enforces nothing.
+
+  **A JSON boolean is not an integer at any site that admits a scalar.**
+  PS-15's first carve-out is a property of the payload's type and not of the
+  branch that happens to read it, and Python contradicts it identically at
+  every such branch: `isinstance(True, int)` is `True`, `True == 1`, and
+  `hash(True) == hash(1)`. `_coerce_leaf` and `_coerce_literal` each discriminate
+  explicitly for that reason; the `Enum` branch did not, and `Enum.__call__`
+  resolves its argument through a dict keyed by member value, so a contract
+  rendered `1 | 2` returned a member for a payload of `true`. Every site that
+  admits a JSON scalar shall compare the payload's type as well as its value,
+  so that the constraint the contract renders is the constraint enforced.
+
+  **Why the invariant is bounded and not absolute.** As first written it was
+  an unbounded absolute and it was false at the moment it was written:
+  `Callable`, `Mapping`, `TypedDict`, `Annotated` and unresolved type
+  variables fell through the decoder to `return value` while the renderer
+  rendered them by `repr`, so the requirement's own guard test certified a
+  divergence the requirement forbids. Weakening it into vagueness would have
+  made it true and useless. Bounding it keeps the property exact where it
+  holds and converts the hole into an explicit refusal — a silent hole is the
+  defect; a bound that raises is a bound. It also makes the unsupported set
+  visible instead of latent: adding one of these annotations to a real
+  contract now fails loudly at the seam instead of shipping a prompt that
+  promises what nothing enforces.
 - **PS-21 (State-driven):** While a rendered annotation references a
   dataclass, the contract shall render it by name, and shall expand any one
   dataclass's field list at most once per rendered contract. A self-referential
@@ -292,6 +391,78 @@ in the same places, in both directions. Binding the renderer and the decoder to
 one walk over one annotation set is a separate requirement, sequenced next, and
 until it lands this file makes no claim that the two agree.
 
+**PS-20 is what closes the re-pointing PS-19 opened**, and both divergence
+directions were confirmed by execution against the working tree before the fix:
+`tuple[str, int]` given `["a", 1]` raised `$.pair[1]: expected str, got int` — a
+**valid** payload rejected — while `str | None` given `12345` returned `12345`
+unvalidated. Render the first honestly and the harness promises what it
+rejects; render the second honestly and it promises what it does not enforce.
+
+### PS-20 Enum provenance
+
+Found by adversarial certification of the PS-20 implementation itself, so this
+carries no field measurement and is not dressed as one. Both holes were
+confirmed by direct execution against the working tree before the fix, and both
+were live while PS-20's own corpus guard was green.
+
+`describe_type(Level)` for `class Level(Enum): LOW = 1; HIGH = 2` rendered
+``Return a JSON value of type `1 | 2`.`` and `decode_payload("true", Level)`
+returned `<Level.LOW: 1>`. The contract stated two integers and the decoder
+admitted a boolean — PS-20's divergence, in the one branch that reads a scalar
+without comparing its type, and the same `isinstance(True, int)` conflation
+that `_coerce_leaf` and `_coerce_literal` were each written to defeat.
+
+`describe_type` for an `Enum` whose members hold tuples rendered
+``Return a JSON value of type `(1, 2) | (3, 4)`.`` — a Python `repr` presented
+to the model as a JSON contract — and `decode_payload("[1, 2]", …)` then
+rejected it, as it rejects every payload that can be written, because a JSON
+array decodes to a `list` and no `list` is a member value. Rendered and
+enforced diverge in both directions at once, which is precisely what
+`_ensure_supported` exists to refuse; it admitted any `Enum` subclass without
+looking at what its members hold.
+
+**The root finding is the third one, and it is about the guard rather than the
+code.** PS-20 mandates a corpus test as its defence against exactly this drift,
+and that corpus carried one `Enum` case, `Color`, with string-valued members.
+No mutant of the integer path and no non-scalar member set is reachable from a
+string-valued `Enum`, so the guard certified a branch it could not exercise.
+Both holes above sat inside the coverage that requirement claimed. The corpus
+clause added to PS-20 above is the requirement that was missing; the widened
+corpus is its test.
+
+PS-21 is design review, not a field failure, and is stated as such. The cost
+was quantified before the mechanism was chosen: PS-19 costs **+20 characters**
+on the only contract that exists (158 -> 178), which is +1.10% of the payload
+that rendered at the time — [reading: septacore/payload-chars@2026-08-13](../FIGURES.md),
+from the root `C:\Users\35845\SeptaCore` at commit `4df24cc` — and **exactly
+zero** against the system prompt, because `describe_type` is reached from
+`render_payload` and never from `render_system_prompt`. The
+[figure: system_prompt.ceiling](../FIGURES.md)-character ceiling is a bound on
+the system prompt and cannot be moved by this change; the payload has no
+enforced ceiling at all.
+
+*Both figures in that sentence were defective and in opposite ways, which is why
+they are cited rather than restated now. The `1,818` was published in the present
+tense with no date and no root, and had been superseded by the very fix this
+paragraph describes. The `~10,477` was **correct**, and was worse for it: it was
+published with no derivation and no command, and it reconstructs only through
+`len(inspect.getdoc(TriageAgent))` — one character added to that class docstring
+falsified it silently, which is now a RED stage
+(`python -m septacore.figures --check`). SPEC-0015's sixth catalogued defect.* Twenty characters is not a cost worth weighing against a contract the
+model cannot see. What PS-21 bounds is the failure mode that *is* unbounded: a
+self-referential annotation rendering forever. Nested dataclasses are rendered
+by name and not expanded inline, because `TriageAgent.plan_task -> TaskPlan` is
+the only `@generative` method in the repository and all five of `TaskPlan`'s
+fields are builtin leaves — inline expansion has zero call sites today and
+would be untested speculative machinery (Article VIII).
+
+**The omission this records.** The defect was discovered during the PS-15 work,
+written down in this file as *"filed separately rather than bundled here"*, and
+then not filed. A defect that is admitted in a specification and tracked
+nowhere is worse than one nobody noticed, because the admission reads as
+provenance for work that does not exist. That is the provenance for these three
+requirements as much as the renderer is.
+
 ### PS-22 provenance
 
 Found by adversarial review of the septa-69 implementation, before it reached a
@@ -347,6 +518,19 @@ this read it from the wrong message.
 The converse case is a residual weakness and is named below rather than fixed.
 
 ## Residual weakness, stated rather than implied
+
+**An unsupported annotation is a defect the gate cannot see until it runs.**
+PS-20 now enumerates the supported set and raises `UnsupportedAnnotationError`
+for anything outside it, which closes the silent divergence that stood here
+before — `Callable`, `Mapping`, `TypedDict`, `Annotated` and unresolved type
+variables were rendered by `repr` and not enforced at all. What remains is that
+the bound is enforced at call time rather than at class-definition time: an
+agent may declare `-> SomeTypedDict` and the gate will not object until
+`describe_type` or `decode_payload` reaches that annotation. A static walk over
+every `@generative` return annotation at import or at gate time would move the
+failure earlier; it is not built, because the sole generative return type in
+this repository is `TaskPlan` and machinery with one call site would be
+untested speculation (Article VIII).
 
 **A JSON object cannot key a non-string dict.** `dict[K, V]` is enforced, and
 JSON object keys are always strings, so `dict[int, str]` is a contract no
