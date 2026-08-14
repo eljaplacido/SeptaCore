@@ -59,10 +59,19 @@ measurement contradicts the fear:
 | | measured |
 | :--- | :--- |
 | Gate on a 2-file project | **332 ms** total |
-| Gate on SeptaCore (6 steps, 190 tests) | **8.1 s**, of which pytest dominates |
+| Gate on SeptaCore (built-in steps, the suite as it stood) | **8.1 s**, of which pytest dominates |
 | Harness's own overhead — step loading | **0.2 ms** |
 | Language census, 28 files | **5 ms** (was 461 ms before pruning) |
 | Language census, 1,334 files | **152 ms** |
+
+*Two figures were deleted from the second row on 2026-08-14 rather than
+refreshed: it read "6 steps, 190 tests" with no date, and by then the gate ran a
+different number of steps against more than twice as many tests. The row is a
+**timing**, so nothing in it can be regenerated from this checkout, and a
+regenerable count sitting inside an unregenerable row is a figure borrowing the
+row's authority. SPEC-0015's twelfth catalogued defect; the live counts are
+[figure: gate.builtin_steps](../../FIGURES.md) built-in steps, and the test total
+is what `python -m pytest` prints.*
 
 The harness's own cost is milliseconds. What costs seconds is *the work it
 runs*, which the project would run anyway. The benchmark must therefore
@@ -74,12 +83,79 @@ Three speed metrics, each with a pre-registered threshold:
 - **Gate overhead** — wall clock minus the sum of step durations. Target:
   under 500 ms on a repository of any size. Fails if it grows with file
   count faster than the census.
-- **Token overhead per task** — the injected system prompt is ~6,200
-  characters today, of which 417 is the task. Report absolute tokens and the
+- **Token overhead per task** — the injected system prompt is **8,262**
+  characters, none of which is the task. Report absolute tokens and the
   ratio, per task, harness-on versus harness-off.
 - **Time to first useful action** — from invocation to the first step that
   measures something. A harness that thinks for 30 seconds before linting is
   slow regardless of its total.
+
+**Correction, 2026-08-13 — two of these three thresholds were pre-registered
+against figures that were wrong when they were written.**
+
+*Token overhead.* This bullet originally read "~6,200 characters today, of which
+417 is the task". Neither half was true. `~6,200` was copied verbatim from
+ADR-0007 **six** commits earlier without recomputation
+(`git rev-list --count c7ba663..f4b1d5b` = 6); ADR-0007's own table described no
+commit that ever existed, and at `f4b1d5b`, where this bullet was written, the
+rendered system prompt was **7,329**. The 417 is the class docstring, which is
+the agent *identity*; the task instruction is the method docstring, and it does
+not appear in the system prompt at all. Recomputed at `4df24cc` (2026-08-13) on
+`TriageAgent.plan_task`, in a clean worktree of that commit: system prompt
+**8,262**, task instruction **1,057**.
+
+*How wrong the pre-registered figure was, stated with its denominator.* A
+shortfall has no meaning until you say what it is a fraction of, and the
+previous revision of this bullet published "low by 32%", which is not obtainable
+under either convention used in this section. Under the convention this ADR uses
+below — shortfall over the true value — `~6,200` was **15% low** against the
+7,329 that was actually true at `f4b1d5b`, where the bullet was written, and
+**25% low** against the 8,262 measured at `4df24cc`. Both are stated because
+they answer different questions: the first is how wrong the pre-registration was
+when made, the second is how wrong it is now.
+
+*The metric is under-scoped, and widening it is a scope change, not an edit.*
+`PiStrategy.build_command` hands Pi **two** files — `--system-prompt` and an
+`@payload` — so everything injected per call is
+[reading: septacore/injected-chars@2026-08-13](../../FIGURES.md) chars for
+`septa-32` at `4df24cc`, measured from the repository root
+`C:\Users\35845\SeptaCore`, of which only the arguments block — the serialized
+bead — genuinely varies per task. The
+threshold above is left denominated in the **system prompt alone**, because it is
+pre-registered and Article X.4 makes redefining what a pre-registered axis
+measures an ADR-first decision rather than a number edit. Whoever runs this axis
+must record which of the two quantities the cell holds; reporting
+[reading: septacore/system-prompt-chars@2026-08-13](../../FIGURES.md) as
+"injected context" omits the payload —
+[reading: septacore/payload-chars@2026-08-13](../../FIGURES.md) of it — and
+understates the real figure by **18%** at that commit.
+
+*This paragraph published `10,100` and `1,838` as the totals at `4df24cc`. Both
+are the post-PS-19 values and PS-19 landed after that commit; they are the same
+two rows ADR-0007 §3 records as false in the same table, which is SPEC-0015's
+failure 5, reproduced here rather than caught by the migration that was supposed
+to end it. It also published the arguments block as **3.5%** of the total. That
+share is deleted rather than recomputed: its numerator is not a figure this
+mechanism defines or this document may cite, and a share is only as pinned as
+its least-pinned term.*
+
+**And it must record the root it measured from.** The system-prompt half of this
+axis is portable; the payload half is not, because the agent-state block
+serializes `repo_root` and the payload is therefore
+`K + len(json.dumps(str(repo_root))) - 2` chars, where `K` is a constant of one
+method against one bead and not of the harness. **`K` is not a numeral here.**
+This paragraph published `K == 1,811` and three payload figures derived from it
+— 1,816 from `C:\x`, 1,838 here, 1,877 from a 60-character temp worktree — and
+the last of the three contradicted the identity in its own line: 1,811 + 66 − 2
+is 1,875, not 1,877 (`septa-145`). All four are deleted rather than refreshed.
+ADR-0007 §3 names the snippet that renders both strings, it invokes no model,
+and a benchmark axis owes the reader a command rather than a numeral with a
+two-commit lifetime. The previous revision of this
+paragraph published **10,186** and **1,924**, which are the same call rendered
+from a longer path under the pre-fix contract renderer; ADR-0007 §3 derives both
+from the invariant. A benchmark axis whose reading moves with the checkout
+directory has to say so on the tin, or the harness-on and harness-off arms can
+differ by their working directories alone.
 
 ## Decision 4 — every dimension needs a denominator and a power gate
 
