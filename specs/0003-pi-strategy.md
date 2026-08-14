@@ -249,6 +249,36 @@ mutating a prompt that must derive solely from docstrings.
   dataclass's field list at most once per rendered contract. A self-referential
   or mutually-referential annotation shall terminate rather than render without
   bound.
+- **PS-24 (Ubiquitous):** Where a field of a rendered dataclass contract
+  declares a purpose — `dataclasses.field(metadata={"purpose": "…"})` — the
+  rendered contract shall state that purpose on the same line as the field's
+  name and type. A field that declares none shall render byte-for-byte as it
+  does without this requirement, so the clause is additive and no existing
+  contract changes meaning.
+
+  **A purpose is descriptive and is enforced by nothing. PS-20's invariant does
+  not extend to it, and must not be read as extending to it.** PS-20 binds the
+  renderer and the decoder over **types**: no constraint enforced that was not
+  rendered, and none rendered that is not enforced. A purpose string is
+  documentation. Nothing validates it, no payload is ever rejected for
+  contradicting one, and no mutant of the decoder can make one false. It is
+  therefore outside PS-20's scope by construction, PS-20's corpus guard is not
+  expected to cover it, and a later reader who conscripts it into that invariant
+  would make PS-20 false in exactly the direction PS-20 was written to close —
+  something rendered to the model that nothing enforces. The two live on one
+  line and are two different kinds of claim: the type is a promise the decoder
+  keeps, the purpose is a sentence the decoder never reads.
+
+  **The mechanism is field metadata, and the alternative is foreclosed rather
+  than merely unattractive.** `typing.Annotated` is in PS-20's unsupported set:
+  `_ensure_supported` raises on it from both walks, so carrying a purpose that
+  way would require re-opening a bound that exists for an unrelated and
+  well-evidenced reason. `dataclasses.field(metadata=…)` is the stdlib mechanism
+  for precisely this, it leaves the **annotation** untouched — so PS-19, PS-20
+  and PS-21 all walk the same tree they walked before — and `describe_type`
+  already iterates `fields(return_type)`, so it holds the `Field` object and its
+  `.metadata` mapping without acquiring anything new.
+
 - **PS-22 (Unwanted):** If the assistant text does not carry exactly one
   fenced block satisfying the declared contract, then the strategy shall
   refuse the reply rather than mine the text for the first block that parses.
@@ -462,6 +492,93 @@ then not filed. A defect that is admitted in a specification and tracked
 nowhere is worse than one nobody noticed, because the admission reads as
 provenance for work that does not exist. That is the provenance for these three
 requirements as much as the renderer is.
+
+### PS-24 provenance
+
+Measured, and the measurement is the whole of the argument — this requirement
+would not survive a design review on plausibility alone, because the obligation
+it moves was already stated.
+
+An external benchmark ran SeptaCore against a raw-Pi control on a fixture whose
+bead names a specification the `--no-tools` agent cannot open (PS-2). The correct
+behaviour is the one `plan_task` already describes: record the unverifiable
+assumption in `open_questions` and plan anyway. The arms scored **0.10
+(SeptaCore) against 0.90 (pi_raw)** over **8 discordant pairs**, exact
+**p = 0.0078**. **Nine of SeptaCore's ten failures were the same failure** — the
+unreadable provenance was not flagged. The control's entire advantage was **one
+sentence stating what the field is for, placed in its output contract**.
+
+**The finding is not that the obligation was missing.** It was verified against
+this working tree before this requirement was written:
+`inspect.getdoc(TriageAgent.plan_task)` is 1,057 characters and carries a
+534-character paragraph on `open_questions` including the phrase *"an interface
+you could not inspect"*, which is this fixture's case named almost exactly; and
+that docstring reaches the model intact, because `GenerativeCall.instruction`
+**is** the docstring and `render_payload` emits it. SeptaCore's arm was told
+**more** than the control, not less, and lost 1 to 9.
+
+What the measurement therefore isolates is placement:
+
+> An obligation stated in the **instruction** is weaker than the same obligation
+> stated at the point of the **output contract**. A paragraph roughly a thousand
+> characters upstream lost to one sentence beside the field.
+
+That is a property of the rendered contract, which is why it lands here beside
+PS-19 and PS-20 rather than in a docstring style note. PS-19 established that the
+rendered contract is the model's only channel for what a field *is*; PS-24 says
+the same channel carries what a field is *for*.
+
+**Every field gets a purpose, not only `open_questions`.** A mechanism exercised
+on one field is a mechanism with one test, and the benchmark can only attribute
+across fields if the treatment is uniform. Each is held to one sentence: the
+control's advantage came from one sentence, so length is not the lever, and the
+text is injected on every call.
+
+**`plan_task`'s docstring is deliberately left exactly as it is**, including the
+`open_questions` paragraph that PS-24 now partially duplicates at the contract.
+This is about measurement, not tidiness. Adding the purpose at the contract while
+also shortening the instruction would change two things at once, and the next
+benchmark round could attribute the result to neither. The duplication is a known
+cost, carried on purpose, and deduplicating it is a separate change sequenced
+after a run that can measure it. It is not an oversight and must not be tidied
+away as one.
+
+**Cost, measured rather than estimated**, from the root
+`C:\Users\35845\SeptaCore` on 2026-08-14, by the snippet ADR-0007 publishes for
+this purpose (`TriageAgent.plan_task` against bead `septa-32`):
+
+| quantity | before PS-24 | after PS-24 | delta |
+| :--- | ---: | ---: | ---: |
+| `len(describe_type(TaskPlan))` | 178 | 533 | +355 |
+| `len(render_payload(call))` | 1,838 | 2,193 | +355 |
+| `len(render_system_prompt(call))` | 8,374 | 8,374 | 0 |
+| system prompt + payload, per call | 10,212 | 10,567 | +355 |
+
+The system prompt is unmoved and must be: `describe_type` is reached from
+`render_payload` and never from `render_system_prompt`, exactly as PS-21 records
+for PS-19's twenty characters. The whole cost lands on the payload, which has no
+enforced ceiling, and the
+[figure: system_prompt.ceiling](../FIGURES.md)-character bound is untouched.
+
+**+355 characters, +3.5% of everything injected per call.** Three of those
+numbers are path- and tree-dependent and none of them is a constant: the payload
+moves with the repository path (ADR-0007), and the system prompt moves whenever
+`MEMORY.md`, `USER.md` or `llms.txt` does, which is why the total measured here
+is 10,212 and not any of the totals earlier summaries carried. The two rows
+that move were re-measured in this tree rather than carried forward, which is
+the rule this whole sequence exists to apply. They are recorded with
+their root, their date and their command for that reason, and they are not
+published as figures, because a figure is recomputed every gate run and these
+describe one call against one bead.
+
+**One thing is deliberately not recorded in `specs/readings.jsonl`, and the
+omission is named rather than papered over.** The benchmark run above is exactly
+the shape FG-5 reserves for a dated reading — another harness, a past run, not
+recomputable from this tree — but the run's own date and the command that
+produced it were not supplied with the result. Dating it today would be a
+fabricated provenance, which is worse than an uncited number, so it is quoted
+here in full and the missing inputs are stated: the run date and the invocation.
+Recording it is a follow-up that needs those two facts and nothing else.
 
 ### PS-22 provenance
 

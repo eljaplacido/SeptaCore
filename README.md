@@ -643,7 +643,14 @@ project designs against: reasoning about the harness from inside the harness.
   local ledger max, so concurrent branches collide (`septa-93`).
 - The **L2 memory seam does not hold**: `history/` is gitignored, so a clone
   inherits no decision history (`septa-41`).
-- Structured output validates **shape but not scalar types** (`septa-34`).
+- Structured output validated **shape but not scalar types** (`septa-34`) until
+  this change; it now validates the declared annotation, and the rendered
+  contract states every type parameter the decoder enforces (PS-15…PS-21,
+  `septa-69`, `septa-131`). What stays open is *attribution*: every recorded
+  contract violation was of a constraint the old renderer never showed the
+  model, so the upper bound on prompt-defect attribution is 100% and the
+  residual model-error share is **unknown, not zero**, until a counterfactual
+  run exists ([SPEC-0003](specs/0003-pi-strategy.md)).
 - Articles I, VI and VIII are enforced by discipline, not mechanism.
 - Required approvals are **0** — GitHub forbids self-approval and this is a solo
   project, so a PR is compulsory and green but not independently reviewed.

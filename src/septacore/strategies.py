@@ -60,6 +60,11 @@ _SEQUENCE_ORIGINS: tuple[Any, ...] = (Sequence, MutableSequence)
 _SCALARS: tuple[type, ...] = (str, int, float, bool, type(None))
 _BARE_CONTAINERS: tuple[type, ...] = (list, tuple, set, frozenset, dict)
 
+# PS-24: the field-metadata key carrying what a field is FOR. Descriptive, and
+# enforced by nothing -- PS-20's rendered-exactly-when-enforced invariant is
+# over TYPES and does not reach it.
+PURPOSE = "purpose"
+
 
 
 # MC-1: subscription provider with reasoning models, usable unattended.
@@ -655,6 +660,19 @@ def describe_type(return_type: Any) -> str:
 
     PS-20: the refusal is raised here as well as in the decoder, so a defect in
     an agent's own return annotation is found before a token is spent.
+
+    PS-24: a field may declare what it is FOR, in its own field metadata, and
+    that sentence is rendered beside the field. Measured: an obligation stated
+    in the instruction is weaker than the same obligation stated at the point of
+    the output contract, and a paragraph a thousand characters upstream lost to
+    one sentence beside the field.
+
+    The purpose is documentation and is enforced by nothing. PS-20's invariant
+    -- nothing rendered that is not enforced -- is over TYPES, and does not
+    reach here; a payload contradicting a purpose is still valid. The mechanism
+    is `field(metadata=...)` rather than `Annotated` deliberately: `Annotated`
+    is in PS-20's unsupported set, while metadata leaves the annotation itself
+    untouched, so PS-19/PS-20/PS-21 walk the tree they always walked.
     """
     _ensure_supported(return_type)
     if is_dataclass(return_type) and isinstance(return_type, type):
@@ -662,10 +680,21 @@ def describe_type(return_type: Any) -> str:
         lines = [f"Return a JSON object of type `{return_type.__name__}` with fields:"]
         lines += [
             f"- `{f.name}`: {_type_name(hints.get(f.name, Any))}"
+            f"{_purpose_suffix(f)}"
             for f in fields(return_type)
         ]
         return "\n".join(lines)
     return f"Return a JSON value of type `{_type_name(return_type)}`."
+
+
+def _purpose_suffix(declared: Any) -> str:
+    """PS-24: the declared purpose, or nothing at all.
+
+    A field that declares none renders byte-for-byte as it did before this
+    requirement existed, which is what makes the clause additive.
+    """
+    purpose = str(declared.metadata.get(PURPOSE, "")).strip()
+    return f" — {purpose}" if purpose else ""
 
 
 def _type_name(annotation: Any) -> str:
