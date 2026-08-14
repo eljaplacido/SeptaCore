@@ -29,7 +29,7 @@ Recomputed from this tree on every gate run.
 | `specs` | numbered specifications | 14 | count | `specs/[0-9]*.md` |
 | `adrs` | architecture decision records | 9 | count | `specs/adr/[0-9]*.md` |
 | `plateau.criteria` | plateau criteria declared | 12 | count | table rows opening `**P-N**` in specs/adr/0009-the-plateau.md |
-| `plateau.holding` | plateau criteria not marked false | 12 | count | the same rows, minus those marked ❌ in specs/adr/0009-the-plateau.md |
+| `plateau.holding` | plateau criteria not marked false | 11 | count | the same rows, minus those marked ❌ in specs/adr/0009-the-plateau.md |
 | `gate.builtin_steps` | steps a repository that declared nothing gets | 7 | count | `len(septacore.gate.builtin_steps(root))` |
 | `gate.exit_codes` | values in the gate's exit contract | 4 | count | distinct DG-7 exit constants in `septacore.gate` |
 | `traceability.verified` | declared requirements an executing test names | 158 | count | `python -m septacore.traceability` |

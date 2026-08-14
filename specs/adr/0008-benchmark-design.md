@@ -157,6 +157,16 @@ from the invariant. A benchmark axis whose reading moves with the checkout
 directory has to say so on the tin, or the harness-on and harness-off arms can
 differ by their working directories alone.
 
+*Gate overhead.* The 500 ms target is **falsified** — see ADR-0009, "P-6 was
+false when the plateau was claimed, and false again when it was re-verified".
+The falsification rule attached to it here, *"fails if it grows with file count
+faster than the census"*, is additionally mis-specified: per-file cost across 19
+foreign repositories spans 0.0057 ms to 0.1636 ms, a 28× spread containing an
+inversion, so file count is not the cost driver and a rule written against it
+cannot fire (septa-130). Retiring that rule is a change to a pre-registered
+threshold and is deferred to its own ADR for the same reason as above; recording
+here that it cannot fire is not.
+
 ## Decision 4 — every dimension needs a denominator and a power gate
 
 A figure that cannot be recomputed is a claim, not a measurement. Every run

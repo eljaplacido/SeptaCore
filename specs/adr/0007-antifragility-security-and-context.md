@@ -176,29 +176,42 @@ serializes it, and `render_payload` embeds that block — so the agent-state blo
 is 83 chars of scaffold plus the JSON-escaped repository path, and the payload is
 
 ```
-len(render_payload) == 1811 + len(json.dumps(str(repo_root))) - 2
+len(render_payload) == K + len(json.dumps(str(repo_root))) - 2
 ```
 
-Rendered for the same call, the same bead and the same source tree, from three
-roots:
+**`K` is deliberately not a numeral here, and the deletion is the third
+correction this section has needed.** This paragraph published
+`K == 1811` in the present tense with no producer and no date. Rendered by the
+snippet below in a detached worktree at `4df24cc`, `K` is
+[reading: septacore/payload-constant@2026-08-14](../../FIGURES.md) — and 1,811
+is true of no tree at all, having been derived from the 1,838 that failure 5
+records as false at the commit it warranted. Even the corrected value is true of
+some trees and not of every one: `K` is a constant of *one method against one
+bead* — it moves with `TriageAgent.plan_task`'s docstring, with the serialized
+bead, and with anything that changes what `describe_type` renders. It is not a
+constant of the harness, so this ADR states the identity and names the command,
+and publishes no value at all. Where a value is needed as evidence it is a dated
+reading with its source, never a sentence here.
 
-| repository root | escaped path chars | agent-state block | payload |
-| :--- | ---: | ---: | ---: |
-| `C:\x` | 5 | 88 | 1,816 |
-| `C:\Users\35845\SeptaCore` | 27 | 110 | **1,838** |
-| a 60-char temp worktree path | 66 | 149 | 1,877 |
+**The three-roots table that stood here is deleted rather than recomputed, for
+the reason septa-145 records.** It published `C:\x` at 1,816, this root at 1,838
+and a 60-character worktree at 1,877 over an escaped-path column of 5 / 27 / 66
+— and `1,811 + 66 - 2 = 1,875`, not 1,877, so the table contradicted its own
+identity in its own last row. Recomputing it would publish three more numerals
+with the same lifetime as the last three. Run the snippet from the roots you
+care about instead; it takes one line and invokes no model.
 
-That is the whole of the disagreement this ADR used to have with
-`specs/0003-pi-strategy.md`. This table published a 216-char agent-state block
-and a 1,924-char payload; the spec published 1,818. Both were the same call
-against the same pre-fix renderer, whose contract was 158 chars, making the
-constant 1,791 rather than 1,811. The spec measured from
-`C:\Users\35845\SeptaCore`, whose escaped path is 27 chars; this ADR measured
-from a worktree whose escaped path was 133 (216 − 83). `1,791 + 27 = 1,818` and
-`1,791 + 133 = 1,924`, exactly. Neither number was wrong; **the quantity was**,
-because it encoded the length of a directory name. A measurement that changes
-with the working directory is not a measurement, so what is published now is the
-invariant, the root it was taken from, and the command that reproduces it:
+That table is also the whole of the disagreement this ADR used to have with
+`specs/0003-pi-strategy.md`. The ADR published a 216-char agent-state block and
+a 1,924-char payload; the spec published 1,818. Both were the same call against
+the same renderer. The spec measured from `C:\Users\35845\SeptaCore`, whose
+escaped path is 27 chars; this ADR measured from a worktree whose escaped path
+was 133 (216 − 83), and that same `K` plus 27 and plus 133 reproduces the two
+exactly.
+Neither number was wrong; **the quantity was**, because it encoded the length of
+a directory name. A measurement that changes with the working directory is not a
+measurement, so what is published now is the invariant, the root it was taken
+from, and the command that reproduces it:
 
 ```python
 # python, from the repository root, with src/ importable
@@ -216,9 +229,16 @@ agent = TriageAgent(repo_root=root, core_memory=CoreMemory(root=root),
                     repo_map=RepoMap(root=root))
 call = agent._compile_call(type(agent).plan_task, {"bead": bead})
 strategy = PiStrategy(repo_root=root)
-print(len(strategy.render_system_prompt(call)),   # 8262, path-independent
-      len(strategy.render_payload(call)))         # 1838 from this root
+print(len(strategy.render_system_prompt(call)),   # path-independent
+      len(strategy.render_payload(call)))         # moves with the root
 ```
+
+*Those two comments carried the numerals `8262` and `1838` until 2026-08-14.
+They are not part of the commit-pinned table above — they told the reader what
+the command prints, in the present tense, and they were both false in the tree
+that shipped them (8,374 and 1,818). A stale figure inside the command written
+to replace stale figures is the one place it must not appear, so the comments
+now name the property rather than the value.*
 
 The payload also moves with the ledger, for a reason that is a property of the
 call rather than of the environment: its arguments block is the serialized bead,
