@@ -157,7 +157,8 @@ This is the one place in the repository where a library would plausibly beat
 our code today, so it gets a sharper trigger than the other rows: adopt
 Pydantic when a return contract becomes nested beyond one level, or when
 validation errors need to be fed back to the model as a repair prompt.
-Neither has happened. `_coerce` is 25 lines and fully tested.
+Neither has happened. `_coerce` is
+[figure: strategies.coerce_lines](../../FIGURES.md) lines and fully tested.
 
 ## Consequences
 
@@ -167,8 +168,9 @@ requires rework of agent code when its trigger fires — except Rego, whose
 missing seam is stated rather than discovered later.
 
 There is also a cost specific to this class of system, which justifies the
-conservatism independently of ADR-0001. `llms.txt` (4000 chars) and
-`MEMORY.md` (4000 chars) are injected into every generative call and
+conservatism independently of ADR-0001. `llms.txt`
+([figure: repomap.cap](../../FIGURES.md) chars) and `MEMORY.md`
+([figure: memory.cap.memory_md](../../FIGURES.md) chars) are injected into every generative call and
 hard-capped by the gate. Every language added spends that budget on modules,
 build files and toolchain conventions the agent must carry. A harness whose
 central thesis is bounded context pays for polyglot twice: once in
