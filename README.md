@@ -29,17 +29,27 @@ septacore check              # the gate
 | Assertion strength | **Every mutant in the catalog dies** — [figure: mutation.mutants](FIGURES.md) mutants against [figure: mutation.honesty_rules](FIGURES.md) honesty rules, of which [figure: mutation.rules_without_mutant](FIGURES.md) carry no mutant at all. The score itself is what `python -m septacore.mutation` prints |
 | Ledger | Git-bound JSONL. Totals, open priorities and whether a p0 is outstanding are what `python -m septacore.beads list` prints |
 | Delivery | Squash-merged PRs only, protected `master`, all green |
-| Proven on | `archetypeagents/council` ([reading: council/steps-run@2026-08-13](FIGURES.md) of 11 steps) and `climatenews` ([reading: climatenews/steps-run@2026-08-13](FIGURES.md) of 2) — both GREEN, each wrapping its own gate |
+| Proven on | `archetypeagents/council` and `climatenews` — [reading: council/steps-run@2026-08-13](FIGURES.md) and [reading: climatenews/steps-run@2026-08-13](FIGURES.md) applicable steps ran, both GREEN, each wrapping its own gate |
 | Benchmarks | **None yet.** No performance claim here is benchmark-backed — see [§10](#10-how-this-could-be-proven-wrong) |
 
-**Every figure above is a citation, and the gate checks it** (SPEC-0015). A
-`figure:` link names a key in [`FIGURES.md`](FIGURES.md), which is regenerated
-from live producers and byte-compared on every gate run, exactly as `llms.txt`
-already was; a `reading:` link names a dated row in
-[`specs/readings.jsonl`](specs/readings.jsonl), for measurements that **cannot**
-be regenerated from this checkout — every millisecond and every tree size taken
-on another repository. A citation of a key or a reading that does not exist
-takes the gate RED.
+**Every measured quantity above is a citation, and the gate checks it**
+(SPEC-0015). Exactly one number in that table is not a measurement and is not
+cited: `3.10`, the interpreter floor `pyproject.toml` declares. Everything else
+resolves through a link. A `figure:` link names a key in
+[`FIGURES.md`](FIGURES.md), which is regenerated from live producers and
+byte-compared on every gate run, exactly as `llms.txt` already was; a `reading:`
+link names a dated row in [`specs/readings.jsonl`](specs/readings.jsonl), for
+measurements that **cannot** be regenerated from this checkout — every
+millisecond and every tree size taken on another repository. A citation of a key
+or a reading that does not exist takes the gate RED, as does a reading citation
+matching more than one row that nothing supersedes, and as does a reading that
+was recorded once and has since been deleted or edited (FG-13, FG-14).
+
+*The previous revision of this sentence said **every** figure, and was falsified
+by its own table one line above it: the `Proven on` row cited both step-count
+readings and then restated them as bare numerals beside the citation, which no
+mechanism checks. A false warranty is strictly worse than none, because it
+converts a check the reader could run into trust (`septa-151`).*
 
 Nothing in the gate rewrites prose, and this page still states no number of its
 own. What changed is that it no longer restates one either. Four consecutive
