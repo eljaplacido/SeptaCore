@@ -206,6 +206,15 @@ class BeadsLedger:
         is one mechanism on both platforms and needs no dependency (ADR-0001).
         A lock older than the timeout is treated as abandoned, so a crashed
         process cannot wedge the ledger permanently.
+
+        BL-11: a held lock is refused with two different errors, and waiting on
+        only one of them is why BL-10 stayed false on Windows. POSIX says
+        `EEXIST`; Windows says `EACCES` while the previous holder's unlink is
+        still pending. Both mean "someone else has it, come back in 10ms", so
+        both are waited out and neither is a reason to abandon a write. A
+        location that is genuinely unwritable refuses for the whole timeout and
+        surfaces as `LedgerBusy` with that refusal attached -- slower to report
+        than a bare raise, but it cannot be mistaken for a lost bead.
         """
         lock = self.path.with_name(f"{self.path.name}.lock")
         deadline = time.monotonic() + LOCK_TIMEOUT
@@ -213,7 +222,7 @@ class BeadsLedger:
             try:
                 os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError) as refusal:  # BL-11
                 if time.monotonic() > deadline:
                     try:
                         stale = time.time() - lock.stat().st_mtime > LOCK_TIMEOUT
@@ -226,7 +235,7 @@ class BeadsLedger:
                     raise LedgerBusy(
                         f"{lock} is held; another write is in progress. Remove "
                         "it if no other process is running"
-                    ) from None
+                    ) from refusal
                 time.sleep(LOCK_POLL)
         try:
             yield

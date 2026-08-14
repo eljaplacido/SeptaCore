@@ -2,7 +2,8 @@
 
 - **Status:** Active
 - **Date:** 2026-08-11
-- **Beads:** septa-2 (this spec), septa-4 (implementation), septa-81, septa-127
+- **Beads:** septa-2 (this spec), septa-4 (implementation), septa-81, septa-127,
+  septa-147 (BL-11)
 - **Traces to:** ADR-0001 (local Git-bound issue tracking, no external APIs)
 
 ## Motivation
@@ -61,6 +62,42 @@ One JSON object per line. Fields: `id`, `type` (bug|epic|feature|task|chore),
   serialises the read-modify-write, and the write itself goes to a temporary
   file replaced atomically, so a process killed mid-write leaves the previous
   ledger intact rather than a truncated one.
+
+- **BL-11 (Unwanted):** If the operating system refuses the lock acquisition
+  because the lock is already held, then the ledger shall keep waiting until
+  its timeout expires — whatever error the platform raises to signal that
+  refusal — and shall never abandon the write. If the refusal outlives the
+  timeout, then the ledger shall report `LedgerBusy` with the refusal attached,
+  never a bare permission error.
+
+  Provenance: bead septa-147, found by the harness running against itself. The
+  BL-10 test `test_bl10_concurrent_creates_do_not_lose_beads` fails
+  intermittently on Windows. It is not flaky; it is BL-10 still being false on
+  one platform, because the acquire loop was written against one operating
+  system's contention signal.
+
+  POSIX refuses a held `O_CREAT | O_EXCL` open with `EEXIST` (`FileExistsError`).
+  Windows refuses it with `EACCES` (`PermissionError`) whenever the lock file
+  sits in the *delete-pending* window — the interval after the previous holder
+  unlinks it and before the directory entry disappears. The loop caught only
+  `FileExistsError`, so the second signal escaped the retry and aborted the
+  write. Measured over 300 trials of eight concurrent `create` calls on one
+  ledger, on the commit that declared BL-10 satisfied:
+
+  ```
+  trials=300  trials_with_a_bead_missing=8      (2.7%)
+  every failure: PermissionError [Errno 13] at os.open(lock, O_CREAT|O_EXCL)
+  ```
+
+  Eight beads were asked for, seven were written, and the loser was a caller
+  that only had to wait ten milliseconds. Both CI legs run `ubuntu-latest`
+  (Article VII), so the gate could never have seen this: BL-10 was verified by
+  a test that can only exercise the POSIX half of its own requirement.
+
+  BL-10's wording is correct and stands unchanged — "neither shall be lost" is
+  exactly the property that was violated. BL-11 exists because the wording was
+  never the defect: it states the platform-neutral obligation that BL-10's
+  implementation quietly assumed, so that a test can bind to it.
 
 - **BL-9 (Unwanted):** If the ledger file does not exist, then every command
   shall report that it could not measure and name the path, never raise
