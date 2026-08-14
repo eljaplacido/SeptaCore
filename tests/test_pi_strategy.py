@@ -14,9 +14,10 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional, Union
 
 import pytest
 
@@ -48,6 +49,29 @@ LIVE_MISTYPED_STEPS = [
     {"name": "Implement test for negative rate", "action": "write", "from_wd": "."},
     {"name": "Confirm red", "action": "run", "from_wd": "."},
 ]
+
+
+@dataclass(frozen=True)
+class Numbers:
+    """A contract with numeric leaves; TaskPlan has none to test against."""
+
+    count: int
+    ratio: float
+
+
+@dataclass(frozen=True)
+class Inner:
+    """A nested dataclass, rendered by name rather than expanded (PS-21)."""
+
+    label: str
+
+
+@dataclass(frozen=True)
+class Outer:
+    """A contract with a dataclass leaf; TaskPlan has none to test against."""
+
+    inner: Inner
+
 
 
 def stream(*events: dict) -> str:
@@ -258,6 +282,145 @@ class TestDecoding:
     def test_ps9_missing_required_field_rejected(self) -> None:
         with pytest.raises(PiDecodeError):
             decode_payload(json.dumps({"bead_id": "septa-9"}), TaskPlan)
+
+
+class TestLeafTypeValidation:
+    """PS-15/PS-16: the annotation binds at the leaves, not only at the shape.
+
+    Every assertion here checks the *message*, not merely the exception type.
+    Two of these inputs already raise against the unvalidated decoder for
+    incidental reasons -- `'int' object is not iterable` leaking out of a
+    `for` loop -- so a bare `pytest.raises(PiDecodeError)` would pass without
+    the requirement being satisfied at all.
+    """
+
+    def test_ps15_wrong_scalar_type_is_rejected(self) -> None:
+        with pytest.raises(PiDecodeError, match=r"bead_id: expected str, got int"):
+            decode_payload(json.dumps(dict(PLAN_JSON, bead_id=42)), TaskPlan)
+
+    def test_ps15_list_of_objects_against_a_tuple_of_str_is_rejected(self) -> None:
+        """The measured live failure: 13 of 37 and 14 of 37 decoded plans.
+
+        The decoder built a TaskPlan whose `steps` was a tuple of dicts and
+        reported success, so `typed_ok=True` meant only that a TaskPlan had
+        been constructed.
+        """
+        payload = json.dumps(dict(PLAN_JSON, steps=LIVE_MISTYPED_STEPS))
+        with pytest.raises(PiDecodeError, match=r"steps\[0\]: expected str, got dict"):
+            decode_payload(payload, TaskPlan)
+
+    def test_ps15_null_for_a_non_optional_field_is_rejected(self) -> None:
+        payload = json.dumps(dict(PLAN_JSON, rationale=None))
+        with pytest.raises(PiDecodeError, match=r"rationale: expected str, got NoneType"):
+            decode_payload(payload, TaskPlan)
+
+    def test_ps15_a_json_boolean_is_not_an_integer(self) -> None:
+        """`isinstance(True, int)` is True, so bool needs an explicit carve-out.
+
+        Without one, a decoder written as a plain isinstance check accepts
+        `true` for an integer field and reports it as validated.
+        """
+        with pytest.raises(PiDecodeError, match=r"count: expected int, got bool"):
+            decode_payload(json.dumps({"count": True, "ratio": 1.5}), Numbers)
+
+    def test_ps15_an_integer_satisfies_a_float_annotation(self) -> None:
+        """The trap runs the other way too: `isinstance(1, float)` is False.
+
+        JSON has a single numeric type, so rejecting this would fail the
+        literal `2` against a float field.
+        """
+        numbers = decode_payload(json.dumps({"count": 3, "ratio": 2}), Numbers)
+        assert numbers.ratio == 2
+        assert isinstance(numbers.ratio, float), "converted, not merely accepted"
+
+    def test_ps15_an_integral_json_number_satisfies_an_int_annotation(self) -> None:
+        """The float carve-out's reasoning, applied in the other direction too.
+
+        JSON has one numeric type, so `3.0` and `3` are the same number
+        written twice. The first implementation accepted an int for a float
+        field and rejected `3.0` for an int field, which is the same argument
+        used once.
+        """
+        numbers = decode_payload('{"count": 3.0, "ratio": 1.5}', Numbers)
+        assert numbers.count == 3
+        assert isinstance(numbers.count, int), "converted, not merely accepted"
+        with pytest.raises(PiDecodeError, match=r"count: expected int, got float"):
+            decode_payload('{"count": 3.5, "ratio": 1.5}', Numbers)
+
+    def test_ps15_a_nested_dataclass_rejection_names_the_path_and_the_type(self) -> None:
+        """The one rejection site that named none of the three.
+
+        Two different failures produced byte-identical messages, and the
+        branch had no test at all.
+        """
+        with pytest.raises(
+            PiDecodeError, match=r"\$\.inner: expected an object of type Inner, got str"
+        ):
+            decode_payload('{"inner": "x"}', Outer)
+        with pytest.raises(PiDecodeError) as from_number:
+            decode_payload('{"inner": 5}', Outer)
+        with pytest.raises(PiDecodeError) as from_text:
+            decode_payload('{"inner": "x"}', Outer)
+        assert str(from_number.value) != str(from_text.value), (
+            "two different failures owe two different diagnostics"
+        )
+
+    def test_ps15_a_union_with_one_structured_arm_keeps_the_leaf_cause(self) -> None:
+        """PS-15's own headline complaint, reintroduced one level up.
+
+        `Optional[Inner]` given `{"label": 5}` raised `$: expected Inner |
+        null, got dict`, which says only that a dict is not the union -- the
+        nested rejection that actually happened was discarded by the `except`
+        that tries the next arm. PS-15 exists because two different failures
+        produced byte-identical diagnostics; this produced exactly that again.
+        """
+        with pytest.raises(PiDecodeError, match=r"\$\.label: expected str, got int"):
+            decode_payload('{"label": 5}', Optional[Inner])  # noqa: UP045
+        with pytest.raises(PiDecodeError) as from_number:
+            decode_payload('{"label": 5}', Optional[Inner])  # noqa: UP045
+        with pytest.raises(PiDecodeError) as from_array:
+            decode_payload('{"label": []}', Optional[Inner])  # noqa: UP045
+        assert str(from_number.value) != str(from_array.value), (
+            "two different failures owe two different diagnostics"
+        )
+
+    def test_ps15_a_union_prefers_the_arm_the_payload_already_satisfies(self) -> None:
+        """`float | int` given `2` returned `2.0`.
+
+        The first arm won and PS-15's float carve-out then rewrote a value that
+        an arm of the same union matched exactly. A carve-out exists because
+        JSON has one numeric type; it is not a licence to convert a payload
+        away from the arm it already is.
+        """
+        value = decode_payload("2", Union[float, int])  # noqa: UP007
+        assert type(value) is int, "the int arm matched exactly; nothing to convert"
+        assert type(decode_payload("2.0", Union[float, int])) is float  # noqa: UP007
+
+    def test_ps16_a_bare_string_is_not_a_sequence_of_strings(self) -> None:
+        """A str against `tuple[str, ...]` is iterated one character at a time.
+
+        The result passes every structural check downstream: it is a tuple,
+        of strings, of length nineteen.
+        """
+        payload = json.dumps(dict(PLAN_JSON, steps="author failing test"))
+        with pytest.raises(PiDecodeError, match=r"steps: expected an array of str, got str"):
+            decode_payload(payload, TaskPlan)
+
+    def test_ps16_an_object_is_not_a_sequence_of_strings(self) -> None:
+        """Iterating a dict harvests its keys and discards every value."""
+        payload = json.dumps(dict(PLAN_JSON, steps={"first": "x", "second": "y"}))
+        with pytest.raises(PiDecodeError, match=r"steps: expected an array of str, got dict"):
+            decode_payload(payload, TaskPlan)
+
+    def test_ps16_a_number_where_a_sequence_is_declared_names_the_contract(self) -> None:
+        """This already raises, but with `'int' object is not iterable`.
+
+        A leaked TypeError from a `for` loop is an implementation detail, not
+        a diagnostic naming the declared contract.
+        """
+        payload = json.dumps(dict(PLAN_JSON, steps=5))
+        with pytest.raises(PiDecodeError, match=r"steps: expected an array of str, got int"):
+            decode_payload(payload, TaskPlan)
 
 
 class TestUndecodableEvidence:
