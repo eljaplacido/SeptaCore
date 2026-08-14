@@ -209,6 +209,87 @@ class TestConcurrentWrites:
         assert len(beads) == 8, f"beads were lost: {[b.id for b in beads]}"
         assert len({b.id for b in beads}) == 8, "two beads share an id"
 
+    def test_bl11_a_held_lock_is_waited_for_whatever_errno_the_platform_uses(
+        self, tmp_path: Path
+    ) -> None:
+        """BL-11: contention refused as EACCES must be waited out, not aborted.
+
+        Windows refuses `O_CREAT | O_EXCL` on a lock file in the delete-pending
+        window with `PermissionError`, not `FileExistsError`. The acquire loop
+        caught only the latter, so a writer that arrived ten milliseconds early
+        abandoned its bead instead of waiting -- 8 of 300 eight-way concurrent
+        trials lost one. This forces the platform's other signal to occur on
+        every run, so the requirement is verified on POSIX too.
+        """
+        import os as os_module
+
+        from septacore.beads import BeadsLedger
+
+        path = tmp_path / ".beads" / "issues.jsonl"
+        path.parent.mkdir()
+        path.write_text("", encoding="utf-8")
+        lock = path.with_name(f"{path.name}.lock")
+
+        real_open = os_module.open
+        refusals = {"remaining": 3}
+
+        def refuse_the_lock_a_few_times(file, flags, *args, **kwargs):  # type: ignore[no-untyped-def]
+            if str(file) == str(lock) and refusals["remaining"] > 0:
+                refusals["remaining"] -= 1
+                raise PermissionError(13, "Permission denied", str(file))
+            return real_open(file, flags, *args, **kwargs)
+
+        import unittest.mock
+
+        with unittest.mock.patch.object(os_module, "open", refuse_the_lock_a_few_times):
+            bead = BeadsLedger(path=path).create(
+                type="task", title="waited for the lock", provenance="bl-11"
+            )
+
+        assert refusals["remaining"] == 0, "the refusal never happened; the test proved nothing"
+        beads = BeadsLedger(path=path).load()
+        assert [b.id for b in beads] == [bead.id], "the write was abandoned, not retried"
+
+    def test_bl11_a_refusal_that_outlives_the_timeout_is_reported_as_busy(
+        self, tmp_path: Path
+    ) -> None:
+        """BL-11: waiting must not become swallowing.
+
+        A lock location that is genuinely unwritable is not contention, and the
+        fix for the delete-pending window must not turn it into an infinite
+        wait or a silent success. It ends as `LedgerBusy` with the refusal
+        attached, inside the declared timeout.
+        """
+        import os as os_module
+
+        from septacore.beads import BeadsLedger, LedgerBusy
+
+        path = tmp_path / ".beads" / "issues.jsonl"
+        path.parent.mkdir()
+        path.write_text("", encoding="utf-8")
+        lock = path.with_name(f"{path.name}.lock")
+
+        real_open = os_module.open
+
+        def always_refuse(file, flags, *args, **kwargs):  # type: ignore[no-untyped-def]
+            if str(file) == str(lock):
+                raise PermissionError(13, "Permission denied", str(file))
+            return real_open(file, flags, *args, **kwargs)
+
+        import unittest.mock
+
+        with unittest.mock.patch("septacore.beads.LOCK_TIMEOUT", 0.05):
+            with unittest.mock.patch.object(os_module, "open", always_refuse):
+                with pytest.raises(LedgerBusy) as caught:
+                    BeadsLedger(path=path).create(
+                        type="task", title="never acquires", provenance="bl-11"
+                    )
+
+        assert isinstance(caught.value.__cause__, PermissionError), (
+            "the refusal that caused the wait must be attached, not discarded"
+        )
+        assert path.read_text(encoding="utf-8") == "", "the ledger was written without the lock"
+
     def test_bl10_a_write_is_atomic(self, tmp_path: Path) -> None:
         """A process killed mid-write must leave the previous ledger intact,
         not a truncated one. The write goes to a temporary file and is replaced
