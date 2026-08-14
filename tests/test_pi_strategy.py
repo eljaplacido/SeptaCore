@@ -261,7 +261,8 @@ class TestDecoding:
 
 
 class TestUndecodableEvidence:
-    """PS-17/PS-23: a refusal stays undecodable, but stops being invisible.
+    """PS-17/PS-18/PS-22/PS-23: a refusal stays undecodable, but stops being
+    invisible, and it is told from an answer by counting rather than reading.
 
     The live case (septa-69): the model answered `I need to understand the
     current implementation before I can...`, which terminates normally with
@@ -344,6 +345,163 @@ class TestUndecodableEvidence:
         assert caught.value.stop_reason == "stop", "the model chose to say this"
         assert caught.value.assistant_text == self.REFUSAL
 
+    def test_ps18_a_refusal_is_not_classified_by_its_wording(self) -> None:
+        """The prohibition, pinned negatively.
+
+        No refusal signal exists in the transport, so any classifier here
+        would be reading prose with no ground truth to be measured against.
+        A refusal and a truncated object must therefore raise the same type,
+        and neither may be converted into a value of the return type.
+
+        Article I: an earlier form of this test ended in `assert not
+        isinstance(caught.value, TaskPlan)` against a `PiDecodeError`, which no
+        mutation of the strategy could ever falsify. What the requirement
+        actually forbids is an outcome that *differs* by wording, so that is
+        what is compared.
+        """
+        outcomes = []
+        for text in (self.REFUSAL, '{"bead_id": "septa-69", "steps": ['):
+            with pytest.raises(PiDecodeError) as caught:
+                decode_payload(text, TaskPlan)
+            assert type(caught.value) is PiDecodeError, "no refusal-specific subclass"
+            assert caught.value.assistant_text == text, "evidence kept, not judged"
+            assert caught.value.return_type is TaskPlan
+            outcomes.append(
+                (type(caught.value), caught.value.return_type, caught.value.classification)
+            )
+        assert len(set(outcomes)) == 1, (
+            "prose and a truncated object must reach the caller identically"
+        )
+
+    def test_ps22_one_block_after_courtesy_prose_is_the_answer(self) -> None:
+        """Branch 1. The over-rejection that made this rule a live-run hazard.
+
+        `Sure! Here you go:` in front of one compliant block is the commonest
+        shape a model emits. Refusing it depresses live runs for a reason
+        unrelated to correctness, and depresses them invisibly: every such
+        rejection is indistinguishable downstream from a model that failed.
+        There is one block, so there is nothing to choose between and nothing
+        being mined.
+        """
+        text = "Sure! Here you go:\n\n```json\n" + json.dumps(PLAN_JSON) + "\n```\n"
+        assert isinstance(decode_payload(text, TaskPlan), TaskPlan)
+
+    def test_ps22_a_valid_illustration_inside_a_decline_is_the_named_residue(
+        self,
+    ) -> None:
+        """Branch 1's cost, pinned so it cannot be misread as an oversight.
+
+        This is the septa-69 case: a decline that illustrates its point with a
+        block that happens to satisfy the contract is decoded again. It is
+        narrowed rather than closed -- branch 4 catches the commoner shape,
+        where the illustration is a sketch and fails -- and closing it entirely
+        needs the typed decline PS-17 declined to add, for reasons that hold.
+        """
+        text = (
+            self.REFUSAL
+            + "\n\nIf it helps, the shape I would be filling in is:\n\n```json\n"
+            + json.dumps(PLAN_JSON)
+            + "\n```\n"
+        )
+        assert isinstance(decode_payload(text, TaskPlan), TaskPlan)
+
+    def test_ps22_no_block_and_no_json_is_classified_a_refusal(self) -> None:
+        """Branch 3: the septa-69 reply, reported as what it structurally is.
+
+        Nothing here reads the prose -- the classification is `no fenced
+        delimiter, and the whole reply does not parse`, which a truncated
+        object satisfies exactly as a decline does (PS-18).
+        """
+        with pytest.raises(PiDecodeError) as caught:
+            decode_payload(self.REFUSAL, TaskPlan)
+        assert caught.value.classification == "refusal"
+        assert caught.value.assistant_text == self.REFUSAL
+        assert "TaskPlan" in str(caught.value)
+
+    def test_ps22_refusal_is_a_structural_name_and_not_a_claim_of_intent(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        """A provider truncation lands on branch 3 exactly as a decline does.
+
+        That is required, not tolerated: PS-18 forecloses knowing intent, so
+        the classification may only say the reply carried no usable payload.
+        `stop_reason` of `length` stays the one signal separating the two, and
+        the classification must not be read as replacing it.
+        """
+        (tmp_path / "history").mkdir()
+        truncated = stream(assistant_event('{"bead_id": "septa-69", "steps": [', "length"))
+        strategy = PiStrategy(
+            repo_root=tmp_path,
+            env=TEST_ENV,
+            runner=FakeRunner(RunnerResult(exit_code=0, stdout=truncated)),
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            strategy.complete(call)
+        assert caught.value.classification == "refusal", "structural, not intent"
+        assert caught.value.stop_reason == "length", "the signal that does separate"
+
+    def test_ps22_a_hedged_block_that_fails_the_contract_is_a_refusal(self) -> None:
+        """Branch 4: the model hedged and illustrated, and the sketch fails.
+
+        Both pieces of evidence survive -- the whole reply, and the validation
+        cause that says which clause the sketch missed.
+        """
+        text = (
+            self.REFUSAL
+            + "\n\nRoughly:\n\n```json\n"
+            + json.dumps({k: v for k, v in PLAN_JSON.items() if k != "rationale"})
+            + "\n```\n"
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            decode_payload(text, TaskPlan)
+        assert caught.value.classification == "refusal"
+        assert caught.value.assistant_text == text
+        assert "rationale" in str(caught.value), "the cause names the missing clause"
+
+    def test_ps22_a_lone_failing_block_is_a_decode_error(self) -> None:
+        """Branch 5: no prose, so the model answered and the answer is wrong."""
+        text = (
+            "```json\n"
+            + json.dumps({k: v for k, v in PLAN_JSON.items() if k != "rationale"})
+            + "\n```\n"
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            decode_payload(text, TaskPlan)
+        assert caught.value.classification == "decode"
+
+    def test_ps22_a_fence_inside_a_json_string_is_not_a_delimiter(self) -> None:
+        """The scan was lexical over the whole reply, string contents included.
+
+        A compliant payload whose `rationale` quotes a code fence was counted
+        as carrying a fenced block and refused. Fences are markdown, so they
+        are detected the way markdown defines them -- a delimiter opens a line
+        -- and JSON forbids a raw newline inside a string, so no line of a
+        payload can begin with one.
+        """
+        payload = dict(PLAN_JSON, rationale="fence it: ```json ... ``` like so")
+        plan = decode_payload(json.dumps(payload), TaskPlan)
+        assert plan.rationale == payload["rationale"]
+
+    def test_ps22_more_than_one_fenced_block_is_ambiguous(self) -> None:
+        """Two blocks and no structural way to know which is the answer."""
+        text = (
+            "```json\n{}\n```\n\nand the corrected version:\n\n```json\n"
+            + json.dumps(PLAN_JSON)
+            + "\n```"
+        )
+        with pytest.raises(PiDecodeError, match=r"2 fenced blocks"):
+            decode_payload(text, TaskPlan)
+
+    def test_ps22_a_fenced_object_alone_still_decodes(self) -> None:
+        """The cost of the rule, pinned so it cannot grow.
+
+        Surrounding whitespace is not prose, and a compliant reply must keep
+        decoding -- rejecting it would be the same class of defect one step
+        further on.
+        """
+        text = "\n```json\n" + json.dumps(PLAN_JSON) + "\n```\n"
+        assert isinstance(decode_payload(text, TaskPlan), TaskPlan)
+
     def test_ps23_the_stop_reason_is_the_terminating_messages(
         self, tmp_path: Path, call: GenerativeCall
     ) -> None:
@@ -370,7 +528,7 @@ class TestUndecodableEvidence:
         assert caught.value.stop_reason == "length", "the turn was truncated"
         assert caught.value.assistant_text == '{"bead_id": "septa-69", "steps": ['
 
-    def test_ps17_extract_assistant_text_still_returns_the_bare_string(self) -> None:
+    def test_ps18_extract_assistant_text_still_returns_the_bare_string(self) -> None:
         """The refusal must not be intercepted during extraction.
 
         PS-6's guard fires on transport failure only. A refusal terminates
