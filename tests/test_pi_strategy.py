@@ -13,12 +13,12 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal, Optional, TypedDict, TypeVar, Union
 
 import pytest
 
@@ -31,6 +31,7 @@ from septacore.strategies import (
     PiInvocationError,
     PiStrategy,
     RunnerResult,
+    UnsupportedAnnotationError,
     decode_payload,
     describe_type,
     extract_assistant_text,
@@ -93,24 +94,129 @@ class Node:
     child: "Node | None" = None  # noqa: UP037
 
 
-# PS-19: one annotation per parameterised form the renderer must not flatten.
-# The exhaustive corpus that binds the renderer to the decoder is PS-20's, and
-# lands with it; this list only asserts that no parameter is dropped.
-RENDERINGS: tuple[tuple[Any, str], ...] = (
-    (str, "str"),
-    (type(None), "null"),
-    (tuple[str, ...], "tuple[str, ...]"),
-    (list[int], "list[int]"),
-    (dict[str, int], "dict[str, int]"),
-    (set[str], "set[str]"),
-    (frozenset[int], "frozenset[int]"),
-    (Sequence[str], "Sequence[str]"),
-    (tuple[str, int], "tuple[str, int]"),
-    (Optional[str], "str | null"),  # noqa: UP045
-    (str | None, "str | null"),
-    (Union[int, str], "int | str"),  # noqa: UP007
-    (Literal["a", 1], "'a' | 1"),
-    (Color, "'red' | 'blue'"),
+class Level(Enum):
+    """An int-valued enum: the case the str-valued one above cannot reach.
+
+    `Enum.__call__` resolves through a dict keyed by member value, and
+    `hash(True) == hash(1)` with `True == 1`, so a contract rendered
+    `0 | 1 | 2` returned a member for a payload of `true` and one of `false`.
+    Both booleans are members' twins here, so both discriminate.
+    """
+
+    OFF = 0
+    LOW = 1
+    HIGH = 2
+
+
+class Compound(Enum):
+    """An enum whose members are not JSON scalars, so nothing can satisfy it.
+
+    Rendered by `repr` as `(1, 2) | (3, 4)` -- a Python tuple shown to a model
+    as a JSON contract -- and then rejected for every payload that can be
+    written, because a JSON array decodes to a `list` and no `list` is a
+    member value. Divergent in both directions at once.
+    """
+
+    PAIR = (1, 2)
+    OTHER = (3, 4)
+
+
+@dataclass(frozen=True)
+class ContractCase:
+    """One annotation walked through the renderer and the decoder alike.
+
+    `rendered` is what the model must be shown. `accepted` are payloads the
+    annotation admits and the decoder must therefore build; `rejected` are
+    payloads it forbids and the decoder must therefore refuse. One corpus
+    feeds both directions so the prompt and the enforcer cannot drift apart.
+    """
+
+    annotation: Any
+    rendered: str
+    accepted: tuple[Any, ...] = ()
+    rejected: tuple[Any, ...] = ()
+
+
+CONTRACT_CORPUS: tuple[ContractCase, ...] = (
+    # The production annotation (TriageAgent.plan_task -> TaskPlan.steps).
+    ContractCase(tuple[str, ...], "tuple[str, ...]",
+                 accepted=([], ["a", "b"]), rejected=(["a", 1], "ab", {"a": "b"}, 5)),
+    ContractCase(tuple[str, int], "tuple[str, int]",
+                 accepted=(["a", 1],), rejected=(["a", "b"], ["a"], ["a", 1, 2])),
+    ContractCase(list[str], "list[str]", accepted=(["a"],), rejected=([1], "a")),
+    ContractCase(list[list[int]], "list[list[int]]",
+                 accepted=([[1, 2]],), rejected=([1], [["a"]], [[True]])),
+    ContractCase(dict[str, int], "dict[str, int]",
+                 accepted=({"a": 1},), rejected=({"a": "b"}, {"a": True}, ["a"])),
+    ContractCase(dict[str, list[int]], "dict[str, list[int]]",
+                 accepted=({"a": [1]},), rejected=({"a": 1},)),
+    ContractCase(set[str], "set[str]", accepted=(["a"],), rejected=([1], "a")),
+    # PS-20 names an Enum among the element types a set admits, and nothing
+    # reached that clause: a mutant declaring an Enum unhashable survived.
+    ContractCase(set[Color], "set['red' | 'blue']",
+                 accepted=(["red", "red"],), rejected=(["green"], "red")),
+    ContractCase(Sequence[str], "Sequence[str]", accepted=(["a"],), rejected=([1], "a")),
+    ContractCase(tuple[Inner, ...], "tuple[Inner, ...]",
+                 accepted=([{"label": "x"}],), rejected=(["x"], [{"label": 5}])),
+    ContractCase(Optional[Inner], "Inner | null",  # noqa: UP045 (spelling under test)
+                 accepted=(None, {"label": "x"}), rejected=(12345, {"label": 5})),
+    ContractCase(Optional[str], "str | null",  # noqa: UP045 (spelling under test)
+                 accepted=("a", None), rejected=(12345,)),
+    ContractCase(Union[str, int, None], "str | int | null",  # noqa: UP007 (ditto)
+                 accepted=("a", 5, None), rejected=(True, 1.5)),
+    ContractCase(Literal["yes", "no"], "'yes' | 'no'",
+                 accepted=("yes",), rejected=("maybe", 1)),
+    # A3: a Literal over mixed member types, in both bool/int directions. An
+    # int member must not admit `true`, and a bool member must not admit `1`.
+    ContractCase(Literal["yes", 1], "'yes' | 1",
+                 accepted=("yes", 1), rejected=(True, 0, "1", 2)),
+    ContractCase(Literal[True, "on"], "True | 'on'",
+                 accepted=(True, "on"), rejected=(1, 0, False, "off")),
+    ContractCase(Color, "'red' | 'blue'", accepted=("red",), rejected=("green", 1)),
+    # A1/A3: the int-valued Enum. `true` and `false` are the members' twins
+    # under Python's equality, and the rendered contract admits neither.
+    ContractCase(Level, "0 | 1 | 2",
+                 accepted=(0, 1, 2), rejected=(True, False, 3, "1", None)),
+    ContractCase(str, "str", accepted=("a",), rejected=(1, None)),
+    ContractCase(int, "int", accepted=(1, 3.0), rejected=(True, "1", 3.5)),
+    ContractCase(float, "float", accepted=(1.5, 2), rejected=(True, "1")),
+    ContractCase(bool, "bool", accepted=(True,), rejected=(1, "true")),
+    ContractCase(tuple, "tuple", accepted=(["a", 1],), rejected=("a", {"a": 1})),
+    ContractCase(list, "list", accepted=(["a", 1],), rejected=("a", {"a": 1})),
+    # A3's audit: the bare collection forms, each with its own payload domain.
+    ContractCase(set, "set", accepted=(["a", 1],), rejected=("a", {"a": 1})),
+    ContractCase(frozenset, "frozenset", accepted=(["a"],), rejected=("a", 1)),
+    ContractCase(dict, "dict", accepted=({"a": 1},), rejected=(["a"], "a")),
+    ContractCase(None, "null", accepted=(None,), rejected=(1, "null")),
+    ContractCase(Any, "Any", accepted=("a", 1, None, ["a"])),
+)
+
+
+class Untyped(TypedDict):
+    """A TypedDict: a `type` that no `isinstance` check may be run against."""
+
+    label: str
+
+
+Unresolved = TypeVar("Unresolved")
+
+# PS-20: the bound made visible. Each entry is an annotation outside the
+# supported set, paired with the text the refusal must name it by -- because a
+# refusal that does not say WHICH form it refused is the leaked internal
+# message under a different name.
+UNSUPPORTED_FORMS: tuple[tuple[Any, str], ...] = (
+    (Callable[[int], str], "Callable"),
+    (Mapping[str, int], "Mapping"),
+    (Untyped, "Untyped"),
+    (Annotated[int, "note"], "Annotated"),
+    (Unresolved, "Unresolved"),
+    (set[dict[str, int]], "set"),
+    (tuple[()], "tuple"),
+    (Path, "Path"),
+    # A2: `Path`'s case wearing an `Enum`. Rendered by repr, satisfiable by no
+    # payload -- so it is refused as an annotation, not as a model answer.
+    (Compound, "Compound"),
+    (set[Compound], "Compound"),
 )
 
 
@@ -483,10 +589,10 @@ class TestRenderedContract:
         assert "- `steps`: tuple\n" not in rendered, "bare origin, element type dropped"
 
     def test_ps19_every_type_parameter_reaches_the_model(self) -> None:
-        for annotation, rendered in RENDERINGS:
-            assert describe_type(annotation) == (
-                f"Return a JSON value of type `{rendered}`."
-            ), f"{annotation!r} is rendered without its parameters"
+        for case in CONTRACT_CORPUS:
+            assert describe_type(case.annotation) == (
+                f"Return a JSON value of type `{case.rendered}`."
+            ), f"{case.annotation!r} is rendered without its parameters"
 
     def test_ps19_optional_and_pep604_are_one_type_and_render_alike(self) -> None:
         """`Optional[X]` and `X | None` differ only in spelling.
@@ -507,6 +613,160 @@ class TestRenderedContract:
         rendered = describe_type(Node)
         assert "- `child`: Node | null" in rendered, "rendered by name"
         assert rendered.count("with fields:") == 1, "expanded at most once"
+
+
+class TestPromptDecoderAgreement:
+    """PS-20: the renderer and the decoder are two walks over one tree.
+
+    They diverged in both directions at once. The prompt asked for `tuple`
+    while the decoder demanded `tuple[str, ...]`; and the decoder waved
+    unions through entirely while nothing in the gate could observe either.
+    One corpus feeds both walks so they cannot drift apart again silently.
+    """
+
+    def test_ps20_every_payload_the_annotation_admits_is_decoded(self) -> None:
+        """The direction a naive tightening breaks: valid input rejected."""
+        for case in CONTRACT_CORPUS:
+            for payload in case.accepted:
+                decode_payload(json.dumps(payload), case.annotation)
+
+    def test_ps20_every_payload_the_annotation_forbids_is_rejected(self) -> None:
+        """The direction PS-15 claimed and did not deliver."""
+        for case in CONTRACT_CORPUS:
+            for payload in case.rejected:
+                with pytest.raises(PiDecodeError):
+                    decode_payload(json.dumps(payload), case.annotation)
+
+    def test_ps20_a_heterogeneous_tuple_accepts_its_own_payload(self) -> None:
+        """Regression: `args[0]` was applied to every element.
+
+        `tuple[str, int]` given `["a", 1]` raised `expected str, got int` --
+        a valid payload refused by the decoder that renders it.
+        """
+        assert decode_payload('["a", 1]', tuple[str, int]) == ("a", 1)
+
+    def test_ps20_a_fixed_length_tuple_rejects_the_wrong_arity(self) -> None:
+        """`tuple[str, int]` declares two elements, so three is not a match."""
+        with pytest.raises(PiDecodeError, match=r"expected 2 elements"):
+            decode_payload('["a", 1, "extra"]', tuple[str, int])
+
+    def test_ps20_a_union_arm_is_validated_rather_than_waved_through(self) -> None:
+        """`str | None` given `12345` returned `12345` -- the exact
+        permissiveness class PS-15 exists to close, inside PS-15's own fix."""
+        with pytest.raises(PiDecodeError, match=r"\$: expected str \| null, got int"):
+            decode_payload("12345", Optional[str])  # noqa: UP045
+
+    def test_ps20_an_annotation_outside_the_supported_set_raises_in_both_walks(
+        self,
+    ) -> None:
+        """The bound. As an unbounded absolute the requirement was false.
+
+        `Callable`, `Mapping`, `TypedDict`, `Annotated` and unresolved type
+        variables fell through the decoder to `return value` while the renderer
+        rendered them by `repr` -- so this requirement's own guard test
+        certified the divergence it forbids. Weakening it into vagueness would
+        make it true and useless; bounding it keeps it exact and turns the hole
+        into a refusal that names the form it refused.
+        """
+        for annotation, named in UNSUPPORTED_FORMS:
+            with pytest.raises(UnsupportedAnnotationError) as rendered:
+                describe_type(annotation)
+            assert named in str(rendered.value), "a refusal must name the form"
+            with pytest.raises(UnsupportedAnnotationError) as decoded:
+                decode_payload("null", annotation)
+            assert named in str(decoded.value)
+
+    def test_ps20_every_supported_form_survives_both_walks(self) -> None:
+        """The other half of a bound: inside the set, nothing raises.
+
+        A bound that refuses too much is the same defect as one that refuses
+        too little, so the corpus is walked through the refusal check too.
+        """
+        for case in CONTRACT_CORPUS:
+            assert describe_type(case.annotation).startswith("Return a JSON")
+
+    def test_ps20_an_unsupported_annotation_is_not_a_model_failure(self) -> None:
+        """It is our defect, so it may not arrive wearing the model's type.
+
+        A `PiDecodeError` says the model answered badly. An annotation the
+        harness cannot both render and enforce says nothing about the model at
+        all, and it is raised by the renderer as well, before a token is spent.
+        """
+        with pytest.raises(UnsupportedAnnotationError) as caught:
+            decode_payload("null", Callable[[int], str])
+        assert not isinstance(caught.value, PiDecodeError)
+
+    def test_ps20_a_typeddict_is_refused_rather_than_leaking_isinstance(self) -> None:
+        """`isinstance(SomeTypedDict, type)` is True, so it routed to the
+        dataclass branch and rejected every payload -- valid ones included --
+        with `TypedDict does not support instance and class checks`, an
+        internal message reported as if the model had produced bad output."""
+        with pytest.raises(UnsupportedAnnotationError) as caught:
+            decode_payload('{"label": "x"}', Untyped)
+        assert "instance and class checks" not in str(caught.value)
+
+    def test_ps20_a_callable_never_reaches_the_rendered_contract(self) -> None:
+        """It rendered as `Callable[[<class 'int'>], str]` -- a Python repr
+        shown to a model as a JSON contract -- and enforced nothing at all."""
+        with pytest.raises(UnsupportedAnnotationError):
+            describe_type(Callable[[int], str])
+
+    def test_ps20_a_set_of_objects_is_refused_before_unhashable_leaks(self) -> None:
+        """`set[dict]` leaked `unhashable type: 'dict'` from the constructor.
+
+        No JSON payload can satisfy it, so it is refused as an annotation
+        rather than as a model answer.
+        """
+        with pytest.raises(UnsupportedAnnotationError):
+            decode_payload('[{"a": 1}]', set[dict[str, int]])
+
+    def test_ps20_an_unconstrained_set_diagnoses_an_unhashable_element(self) -> None:
+        """Bare `set` states no element contract, so the payload decides.
+
+        The annotation is supported and the payload is not, which is a model
+        failure -- but the diagnostic owes the path and the contract, not
+        `unhashable type: 'dict'` leaked out of a constructor.
+        """
+        with pytest.raises(PiDecodeError, match=r"\$: expected a set of hashable"):
+            decode_payload('[{"a": 1}]', set)
+
+    def test_ps20_a_json_boolean_does_not_satisfy_an_integer_enum(self) -> None:
+        """A1. The contract rendered `0 | 1 | 2` and the decoder returned
+        `Level.LOW` for `true`, because `Enum.__call__` looks its argument up
+        in a dict keyed by member value and `hash(True) == hash(1)`. That is
+        PS-15's boolean carve-out contradicted at the one scalar-admitting
+        branch that never applied it, and PS-20's divergence in the direction
+        that enforces less than it renders."""
+        assert describe_type(Level) == "Return a JSON value of type `0 | 1 | 2`."
+        for payload in ("true", "false"):
+            with pytest.raises(PiDecodeError, match=r"\$: expected 0 \| 1 \| 2"):
+                decode_payload(payload, Level)
+
+    def test_ps20_an_enum_decodes_to_the_member_not_the_raw_value(self) -> None:
+        """The annotation says the field holds a `Level`, and every caller
+        downstream is entitled by that annotation to assume so."""
+        assert decode_payload("1", Level) is Level.LOW
+        assert decode_payload('"red"', Color) is Color.RED
+
+    def test_ps20_an_enum_of_non_scalar_members_is_refused_by_both_walks(self) -> None:
+        """A2. `_ensure_supported` admitted any `Enum` subclass without asking
+        what its members hold, so an annotation whose contract no payload can
+        satisfy was rendered as a Python repr and enforced against nothing --
+        exactly the `Path`/`datetime` case, one class hierarchy over."""
+        with pytest.raises(UnsupportedAnnotationError) as rendered:
+            describe_type(Compound)
+        assert "(1, 2)" not in str(rendered.value), "the repr must not be the contract"
+        with pytest.raises(UnsupportedAnnotationError):
+            decode_payload("[1, 2]", Compound)
+
+    def test_ps20_a_set_annotation_is_satisfiable_from_json(self) -> None:
+        """JSON has no set literal, so an array is the only payload possible.
+
+        A bare `set` annotation rejected every payload that exists, and its
+        parameterised form returned a `list` labelled as a `set`.
+        """
+        assert decode_payload('["a", "a", "b"]', set[str]) == {"a", "b"}
+        assert isinstance(decode_payload('["a"]', frozenset[str]), frozenset)
 
 
 class TestUndecodableEvidence:

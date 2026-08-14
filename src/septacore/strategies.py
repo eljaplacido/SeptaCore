@@ -92,6 +92,19 @@ class MissingCredentialError(RuntimeError):
     """The resolved provider has no credential in the environment (MC-4)."""
 
 
+class UnsupportedAnnotationError(TypeError):
+    """PS-20: the annotation is outside the set SPEC-0003 enumerates.
+
+    Deliberately NOT a `PiDecodeError`. This reports a defect in an agent's own
+    return annotation -- a form the harness cannot both render and enforce, so
+    the prompt would promise what nothing checks -- and not a model that
+    answered badly. The two must not reach a caller wearing one type.
+
+    Raised by `describe_type` as well as by `decode_payload`, so the defect
+    surfaces before a token is spent rather than after.
+    """
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     """Resolved provider and model for one strategy instance."""
@@ -449,6 +462,11 @@ def decode_payload(text: str, return_type: Any, *, stop_reason: str | None = Non
     200-character prefix because a diagnostic nobody can read is its own
     defect; the exception keeps everything.
 
+    PS-20: an annotation outside the supported set raises
+    `UnsupportedAnnotationError` before any payload is examined. It is not a
+    `PiDecodeError`: it reports a defect in an agent's own return annotation,
+    not a model that answered badly.
+
     PS-22: the reply is classified by structure alone, on five branches. One
     fenced block satisfying the contract is the answer whatever prose surrounds
     it -- there is one block, so nothing is being chosen between and nothing is
@@ -473,6 +491,7 @@ def decode_payload(text: str, return_type: Any, *, stop_reason: str | None = Non
             classification=classification,
         )
 
+    _ensure_supported(return_type)
     expected = _type_name(return_type)
     reply = scan_fences(text)
     if len(reply.blocks) > 1:
@@ -505,8 +524,139 @@ def decode_payload(text: str, return_type: Any, *, stop_reason: str | None = Non
         ) from exc
 
 
+def _unsupported(annotation: Any, path: str, reason: str = "") -> UnsupportedAnnotationError:
+    """PS-20: refuse a form, naming it, rather than passing it through."""
+    detail = f" ({reason})" if reason else ""
+    return UnsupportedAnnotationError(
+        f"{path}: {annotation!r} is outside the annotation set SPEC-0003 PS-20 "
+        f"supports{detail}; the rendered contract and the decoder would diverge "
+        "for it, so it is refused rather than rendered by repr and enforced by "
+        "nothing"
+    )
+
+
+def _ensure_supported(annotation: Any, path: str = "return", seen: set[Any] | None = None) -> None:
+    """PS-20: walk the annotation tree and refuse anything outside the set.
+
+    The invariant PS-20 states -- rendered exactly when enforced -- was an
+    unbounded absolute and was false as written, because `Callable`, `Mapping`,
+    `TypedDict`, `Annotated` and unresolved type variables reached `_coerce`'s
+    final `return value` while `_type_name` rendered them by `repr`. This walk
+    is what converts that unbounded false absolute into a bounded true one.
+
+    `seen` bounds recursion the way PS-21 bounds rendering: a self-referential
+    dataclass is visited once.
+    """
+    seen = set() if seen is None else seen
+    if annotation is Any or annotation is None or annotation is type(None):
+        return
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if origin is None:
+        if isinstance(annotation, type):
+            if annotation in _SCALARS or annotation in _BARE_CONTAINERS:
+                return
+            if is_dataclass(annotation):
+                if annotation in seen:
+                    return
+                seen.add(annotation)
+                hints = get_type_hints(annotation)
+                for declared in fields(annotation):
+                    _ensure_supported(
+                        hints.get(declared.name, Any), f"{path}.{declared.name}", seen
+                    )
+                return
+            # A TypedDict is a `type` that no class check may be run against,
+            # so asking is itself the leak this refusal exists to prevent.
+            try:
+                is_enum = issubclass(annotation, Enum)
+            except TypeError:
+                is_enum = False
+            if is_enum:
+                # PS-20: an Enum's contract is the values of its members, so
+                # a member holding something JSON has no literal for renders a
+                # Python repr -- `(1, 2) | (3, 4)` -- that no model can emit,
+                # and `_coerce_enum` then rejects every payload that exists.
+                # That is `Path`'s case wearing an Enum, refused the same way.
+                for member in annotation:
+                    if not isinstance(member.value, _SCALARS):
+                        raise _unsupported(
+                            annotation,
+                            path,
+                            "an Enum member value must be a JSON scalar",
+                        )
+                return
+        raise _unsupported(annotation, path)
+    if origin is Literal:
+        for admissible in args:
+            if admissible is not None and not isinstance(admissible, (str, int, float, bool)):
+                raise _unsupported(annotation, path, "a Literal admits JSON scalars only")
+        return
+    if _is_union(origin):
+        for arm in args:
+            _ensure_supported(arm, path, seen)
+        return
+    if origin is tuple:
+        # `tuple[()]` renders as bare `tuple` and enforces nothing. Python
+        # 3.11+ spells its arguments `()`; 3.10 spells them `((),)`.
+        if not args or args == ((),):
+            raise _unsupported(annotation, path, "the empty tuple states no contract")
+        for item in args:
+            if item is not Ellipsis:
+                _ensure_supported(item, f"{path}[]", seen)
+        return
+    if origin is list or origin in _SEQUENCE_ORIGINS:
+        for item in args:
+            _ensure_supported(item, f"{path}[]", seen)
+        return
+    if origin in (set, frozenset):
+        for item in args:
+            _ensure_supported(item, f"{path}[]", seen)
+            if not _hashable_from_json(item):
+                raise _unsupported(
+                    annotation, path, "a set element must decode to a hashable value"
+                )
+        return
+    if origin is dict:
+        for item in args:
+            _ensure_supported(item, f"{path}[]", seen)
+        return
+    raise _unsupported(annotation, path)
+
+
+def _hashable_from_json(annotation: Any) -> bool:
+    """PS-20: can a value decoded from this annotation enter a set?
+
+    `Any` and the unparameterised forms answer yes here and are guarded at
+    decode time instead, where the payload is what decides. A `dict`, a `list`
+    or a dataclass answers no statically, so `set[dict[str, int]]` is refused
+    as an annotation rather than surfacing as `unhashable type: 'dict'` leaked
+    out of the set constructor and charged to the model.
+    """
+    if annotation is Any or annotation is None or annotation is type(None):
+        return True
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return True
+    if _is_union(origin):
+        return all(_hashable_from_json(arm) for arm in get_args(annotation))
+    if origin is None and isinstance(annotation, type):
+        if annotation in _SCALARS:
+            return True
+        try:
+            return issubclass(annotation, Enum)
+        except TypeError:
+            return False
+    return False
+
+
 def describe_type(return_type: Any) -> str:
-    """Human-and-model readable contract for the declared return type."""
+    """Human-and-model readable contract for the declared return type.
+
+    PS-20: the refusal is raised here as well as in the decoder, so a defect in
+    an agent's own return annotation is found before a token is spent.
+    """
+    _ensure_supported(return_type)
     if is_dataclass(return_type) and isinstance(return_type, type):
         hints = get_type_hints(return_type)
         lines = [f"Return a JSON object of type `{return_type.__name__}` with fields:"]
@@ -610,7 +760,8 @@ def _coerce(value: Any, annotation: Any, path: str = "$") -> Any:
             # An unparameterised `set` states no element contract, so the
             # payload is what decides. That is a model failure and owes the
             # PS-15 diagnostic, not `unhashable type: 'dict'` leaked out of a
-            # constructor.
+            # constructor. A parameterised one cannot reach here: PS-20 refuses
+            # an unhashable element annotation before decoding starts.
             raise TypeError(
                 f"{path}: expected a set of hashable values matching "
                 f"{_type_name(annotation)}, got an element that is not: {exc}"
@@ -646,13 +797,12 @@ def _coerce(value: Any, annotation: Any, path: str = "$") -> Any:
     # behave differently on the two interpreter legs CI runs.
     if origin is None and isinstance(annotation, type):
         return _coerce_leaf(value, annotation, path)
-    # Everything else falls through unexamined, exactly as it did before this
-    # change. `Callable`, `Mapping`, `TypedDict`, `Annotated` and unresolved
-    # type variables reach here and are returned as-is while `_type_name`
-    # renders them by `repr`. That is a divergence between what is rendered and
-    # what is enforced; it is out of scope for PS-15/PS-16, which are about
-    # leaves, and it is named here so the hole is not mistaken for a decision.
-    return value
+    # PS-20: unreachable, because `_ensure_supported` walked this same tree
+    # before decoding began. It is a raise rather than a `return value` because
+    # `return value` is exactly the hole that stood here -- `Callable`,
+    # `Mapping`, `TypedDict`, `Annotated` and unresolved type variables passed
+    # through unexamined while `_type_name` rendered them by `repr`.
+    raise _unsupported(annotation, path)
 
 
 def _coerce_sequence(value: Any, annotation: Any, path: str) -> list[Any]:
