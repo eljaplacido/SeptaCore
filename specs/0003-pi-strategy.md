@@ -76,12 +76,85 @@ mutating a prompt that must derive solely from docstrings.
   the call's `return_type`, tolerating markdown code fences.
 - **PS-9 (Unwanted):** If the payload cannot be decoded into `return_type`,
   then the strategy shall raise `PiDecodeError` naming the expected type.
+- **PS-17 (Unwanted):** If the assistant text cannot be decoded into
+  `return_type`, then `PiDecodeError` shall carry the complete assistant text,
+  the declared return type, and the terminating stop reason as typed
+  attributes. The message may truncate for readability; the exception shall
+  not discard. A model that declines to answer — naming precisely what it is
+  missing, which is what Article X rule 3 requires of it — is reported through
+  the same path as malformed JSON, and the strategy destroyed the only
+  evidence that could tell the two apart.
+- **PS-23 (Ubiquitous):** The stop reason reported under PS-17 shall be the one
+  carried by the **terminating** assistant message, not by the last message that
+  happened to carry text. A provider truncation that empties or replaces the
+  final content block is exactly the case PS-18 names as the one real structural
+  signal, and reading it off an earlier message reports a truncated turn as a
+  deliberate stop — destroying the only inference PS-17 supports.
 - **PS-10 (Ubiquitous):** The subprocess invocation shall be injected as a
   runner seam, so the check gate exercises the strategy with zero network
   access and zero token spend.
 - **PS-11 (Unwanted):** If the Pi executable cannot be resolved on PATH,
   then the strategy shall raise `PiInvocationError` naming the executable,
   never a bare `FileNotFoundError`.
+
+### PS-17 provenance
+
+Found by a live run (bead septa-69), not by unit tests. The model replied
+*"I need to understand the current implementation before I can... let me read
+the relevant files"* and the harness raised `PiDecodeError`, discarding a
+declared-uncertainty signal as malformed JSON. The reply had terminated
+normally — `stopReason` of `stop`, no `errorMessage` — so it survived
+extraction intact and was destroyed one call later, at the `json.loads` that
+precedes decoding.
+
+The constitutional reading is the uncomfortable part. Article X rule 3 obliges
+exactly that behaviour of an agent facing an underspecified request: name what
+is missing and ask, rather than answer plausibly. The model complied, and the
+harness classified compliance as malformed output. Under KN-11 a contract that
+cannot express what the model needs to say is a defect in the contract rather
+than in the model.
+
+**What this requirement does not do, and why.** It does not make a refusal a
+distinct *type*. Doing that honestly requires admitting a typed decline
+alternative into the output contract, which changes the rendered contract in
+the prompt — a prompt mutation with an external experiment pinned against it,
+so it is sequenced separately rather than bundled here. The alternative, a
+keyword classifier over the reply text, is prohibited outright by PS-18: it
+was verified against Pi's own type declarations that no structural refusal
+signal exists, and a prose heuristic at a seam with no ground truth cannot be
+falsified by any measurement the gate can run.
+
+What PS-17 therefore fixes is narrower and worth stating without inflation: a
+refusal remains *undecodable*, but it stops being *unobservable*. The complete
+text is preserved instead of a 200-character repr embedded in a message
+string, and the stop reason distinguishes a provider truncation from a model
+that chose to say something else.
+
+### PS-23 provenance
+
+Found by adversarial review of the septa-69 implementation, before it reached a
+live run — so it carries no field measurement and is not dressed as one.
+
+`extract_assistant_message` appended a reply only when it carried text, then
+read the stop reason off the last such entry. A provider that truncates by
+emitting a final assistant message with an empty content block therefore
+reported `stop` — a deliberate ending — for a turn that was cut off. PS-18
+names `length` as the *one* structural signal that exists at this seam, and
+this read it from the wrong message.
+
+The converse case is a residual weakness and is named below rather than fixed.
+
+## Residual weakness, stated rather than implied
+
+**A turn with more than one text-bearing message.** PS-23 takes the stop reason
+from the terminating message and the text from the last message that carried
+any. When a complete answer is followed by truncated trailing prose, the pair
+reports `length` against text that is the prose rather than the answer, and the
+answer is lost. The harness has no structural way to know which of several
+messages was intended as the reply — choosing by content is precisely what
+PS-18 prohibits — so the honest behaviour is to report the turn as truncated
+and preserve the whole text under PS-17. Deferred until a real stream exhibits
+it; the fixture that would prove it is currently constructible only by hand.
 
 ### PS-14 provenance
 

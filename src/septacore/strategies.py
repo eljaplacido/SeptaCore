@@ -104,7 +104,35 @@ def require_credentials(provider: str, env: Mapping[str, str]) -> None:
 
 
 class PiDecodeError(RuntimeError):
-    """Pi's response could not be decoded into the declared return type (PS-9)."""
+    """Pi's response could not be decoded into the declared return type (PS-9).
+
+    PS-17: the exception carries the evidence rather than a prefix of it. A
+    model that declines to answer — which Article X rule 3 obliges it to do
+    when a request is underspecified — terminates normally and arrives here
+    looking exactly like malformed JSON, so the text and the stop reason are
+    the only things a caller can reason about afterwards.
+
+    ``stop_reason`` is evidence, not a verdict. A value of ``stop`` means the
+    model ended its turn deliberately; it does NOT mean the response was a
+    refusal, because prose, broken JSON and unexpected formatting all end the
+    same way. The one inference it does support is negative and structural:
+    ``length`` means the provider truncated the response, so the payload was
+    never the model's finished answer. Classifying anything finer would mean
+    reading the prose, which PS-18 prohibits.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        assistant_text: str = "",
+        return_type: Any = None,
+        stop_reason: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.assistant_text = assistant_text
+        self.return_type = return_type
+        self.stop_reason = stop_reason
 
 
 @dataclass(frozen=True)
@@ -259,16 +287,39 @@ class PiStrategy:
             raise PiInvocationError(
                 f"pi exited {result.exit_code}: {result.stderr.strip() or 'no stderr'}"
             )
-        return decode_payload(extract_assistant_text(result.stdout), call.return_type)
+        # PS-17: bind the reply before decoding. Nesting the extraction inside
+        # the decode call discarded the stop reason at the one seam that
+        # observed it, which is what made a provider-truncated payload
+        # indistinguishable from a model that answered in prose.
+        reply = extract_assistant_message(result.stdout)
+        return decode_payload(
+            reply.text, call.return_type, stop_reason=reply.stop_reason
+        )
 
 
-def extract_assistant_text(stdout: str) -> str:
-    """PS-5/PS-6: last assistant text, or raise on a reported error.
+@dataclass(frozen=True)
+class AssistantReply:
+    """PS-17: the final assistant text and how the turn terminated."""
+
+    text: str
+    stop_reason: str | None = None
+
+
+def extract_assistant_message(stdout: str) -> AssistantReply:
+    """PS-5/PS-6/PS-17: last assistant reply, or raise on a reported error.
 
     Pi reports API failures inside the event stream while still exiting 0,
     so the stream is the only trustworthy health signal.
+
+    PS-23: the stop reason belongs to the message that TERMINATED the turn,
+    which is not always the last one carrying text. A provider that truncates
+    after the final content block emits a terminating message with `length`
+    and no text; reading the reason off the last text-bearing message reported
+    that as a deliberate `stop`, destroying the one structural inference PS-18
+    says exists here.
     """
-    texts: list[str] = []
+    text_seen: str | None = None
+    terminating_stop: str | None = None
     for line in stdout.splitlines():
         line = line.strip()
         if not line:
@@ -283,32 +334,60 @@ def extract_assistant_text(stdout: str) -> str:
         error = message.get("errorMessage")
         if error or message.get("stopReason") == "error":
             raise PiInvocationError(error or "pi reported stopReason=error")
+        # Only messages that declare one, so a partial event without the field
+        # cannot erase the terminating reason.
+        if "stopReason" in message:
+            terminating_stop = message["stopReason"]
         text = "".join(
             part.get("text", "")
             for part in message.get("content", [])
             if isinstance(part, dict) and part.get("type") == "text"
         )
         if text:
-            texts.append(text)
-    if not texts:
+            text_seen = text
+    if text_seen is None:
         raise PiInvocationError("pi produced no assistant message")
-    return texts[-1]
+    return AssistantReply(text=text_seen, stop_reason=terminating_stop)
 
 
-def decode_payload(text: str, return_type: Any) -> Any:
-    """PS-8/PS-9: decode fenced-or-bare JSON into the declared type."""
+def extract_assistant_text(stdout: str) -> str:
+    """PS-5/PS-6: the text of the final assistant message.
+
+    Deliberately unchanged in signature and behaviour. A refusal terminates
+    normally and must travel through here untouched: this is the seam an
+    external consumer uses to record what the model actually emitted,
+    independently of whether it could be decoded (PS-18).
+    """
+    return extract_assistant_message(stdout).text
+
+
+def decode_payload(text: str, return_type: Any, *, stop_reason: str | None = None) -> Any:
+    """PS-8/PS-9: decode fenced-or-bare JSON into the declared type.
+
+    PS-17: every failure path attaches the complete text. The message keeps its
+    200-character prefix because a diagnostic nobody can read is its own
+    defect; the exception keeps everything.
+    """
+
+    def _fail(message: str) -> PiDecodeError:
+        return PiDecodeError(
+            message,
+            assistant_text=text,
+            return_type=return_type,
+            stop_reason=stop_reason,
+        )
+
+    expected = _type_name(return_type)
     fenced = _FENCE.search(text)
     candidate = fenced.group(1) if fenced else text.strip()
     try:
         raw = json.loads(candidate)
     except json.JSONDecodeError as exc:
-        raise PiDecodeError(
-            f"expected JSON matching {_type_name(return_type)}, got: {text[:200]!r}"
-        ) from exc
+        raise _fail(f"expected JSON matching {expected}, got: {text[:200]!r}") from exc
     try:
         return _coerce(raw, return_type)
     except (TypeError, ValueError) as exc:
-        raise PiDecodeError(f"could not build {_type_name(return_type)}: {exc}") from exc
+        raise _fail(f"could not build {expected}: {exc}") from exc
 
 
 def describe_type(return_type: Any) -> str:
