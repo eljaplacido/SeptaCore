@@ -26,27 +26,128 @@ class UnparseableTestError(RuntimeError):
     """A test module could not be parsed, so its claims are unknown (TR-7)."""
 
 
+SKIP_MARKS = frozenset({"skip", "skipif"})
+
+TestNode = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _attribute_path(node: ast.expr) -> list[str]:
+    """`pytest.mark.skip` -> ['pytest', 'mark', 'skip']; unknown shapes -> []."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return []
+    parts.append(node.id)
+    return list(reversed(parts))
+
+
+def _is_skip_mark(node: ast.expr) -> bool:
+    """TR-10: `pytest.mark.skip`, or `pytest.mark.skipif(...)` applied."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    path = _attribute_path(node)
+    return len(path) >= 2 and path[-2] == "mark" and path[-1] in SKIP_MARKS
+
+
+def _calls_skip(node: ast.AST) -> bool:
+    """TR-10: `pytest.skip(...)` anywhere lexically inside the body.
+
+    Lexical, not semantic. A skip reached through a helper or a fixture is
+    invisible here; SPEC-0007 states that defeat mode rather than implying it.
+    """
+    for child in ast.walk(node):
+        if isinstance(child, ast.Call) and _attribute_path(child.func)[-1:] == ["skip"]:
+            return True
+    return False
+
+
+def _module_is_skipped(tree: ast.Module) -> bool:
+    """TR-10: `pytestmark = pytest.mark.skip(...)` disables the whole file."""
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(
+            isinstance(target, ast.Name) and target.id == "pytestmark"
+            for target in node.targets
+        ):
+            continue
+        values = node.value.elts if isinstance(node.value, ast.List) else [node.value]
+        if any(_is_skip_mark(value) for value in values):
+            return True
+    return False
+
+
+def _executes(node: TestNode) -> bool:
+    """TR-10: whether this test function can actually run."""
+    return not (
+        any(_is_skip_mark(decorator) for decorator in node.decorator_list)
+        or _calls_skip(node)
+    )
+
+
+def _tests_in(node: ast.AST) -> list[TestNode]:
+    return [
+        child
+        for child in ast.walk(node)
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and child.name.startswith("test")
+    ]
+
+
+def _claims_of(node: ast.ClassDef | TestNode) -> list[str]:
+    claims = [node.name]
+    docstring = ast.get_docstring(node)
+    if docstring:
+        claims.append(docstring)
+    return claims
+
+
 def _claims_in(tree: ast.Module) -> list[str]:
-    """TR-2: names and docstrings of test classes and test functions.
+    """TR-2/TR-10: names and docstrings of EXECUTING test classes and functions.
 
     Deliberately excludes module docstrings, module constants and string
     literals: naming a requirement in a test's name or docstring is a claim
     of coverage, whereas incidental text is not.
+
+    TR-10 narrows this further. A test that is skipped names a requirement
+    without verifying it, and the two were previously indistinguishable: this
+    module contained no concept of a skip while the gate reported 172/172
+    verified and the same run reported 13 skipped. A test class contributes
+    its claim only while at least one test it encloses can run.
     """
+    if _module_is_skipped(tree):
+        return []
+    # A skip mark on a class disables every test under it, so those functions
+    # must not contribute their own claims either.
+    disabled: set[int] = {
+        id(test)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(_is_skip_mark(decorator) for decorator in node.decorator_list)
+        for test in _tests_in(node)
+    }
     claims: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
             if not node.name.startswith("Test"):
                 continue
+            live = [
+                test
+                for test in _tests_in(node)
+                if id(test) not in disabled and _executes(test)
+            ]
+            if not live:
+                continue
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if not node.name.startswith("test"):
                 continue
+            if id(node) in disabled or not _executes(node):
+                continue
         else:
             continue
-        claims.append(node.name)
-        docstring = ast.get_docstring(node)
-        if docstring:
-            claims.append(docstring)
+        claims.extend(_claims_of(node))
     return claims
 
 
