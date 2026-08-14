@@ -63,11 +63,16 @@ to publish cannot enumerate the quantities nobody thought of.
 Failures 2, 3, 4 and 5 are all one confusion: a **measurement of a past state or
 of another repository** published in the grammar of a **live value**.
 
-A **figure** is recomputable from the present tree by a command. It belongs in
-the manifest, and the manifest is regenerated and byte-compared every run. This
-specification governs figures. The other half of the distinction — the dated
-reading, which is not recomputable and must never be corrected — is specified in
-the section that follows this one, and is not yet declared here.
+- A **figure** is recomputable from the present tree by a command. It belongs in
+  the manifest, and the manifest is regenerated and byte-compared every run.
+- A **reading** is not: a foreign repository, a retired catalog, a past commit,
+  a timing. It belongs in the ledger, dated, and it is *never* corrected —
+  ADR-0009's per-run tables are evidence, and evidence that gets edited to match
+  today is destroyed evidence.
+
+The failure mode this creates is real and named here: a mechanism that flags
+every dated reading as drift creates pressure to delete the evidence. So the
+ledger validates *shape* and *contradiction*, never value.
 
 ## Requirements (EARS)
 
@@ -93,6 +98,40 @@ the section that follows this one, and is not yet declared here.
   number in the repository — because a generated index is read as a completeness
   warranty. That is precisely how failure 5 happened: a bolded sentence
   warranted eleven rows and was true of eight.
+
+- **FG-5 (Ubiquitous):** A measurement that cannot be recomputed from the
+  present tree — a foreign repository, a past state, a retired catalog, a
+  timing — shall be recorded in `specs/readings.jsonl` as a dated reading with a
+  named source, and never as a figure.
+
+- **FG-6 (Unwanted):** If two readings share a subject, a quantity, a date and a
+  source but state different values, then the stage shall fail naming both.
+  Failure 3 is exactly this shape and lived undetected inside the document
+  written to record failure 3.
+
+  The source is part of the identity deliberately. `council` carries **three**
+  overhead readings taken on one day (421 → 166 → 211 ms) and ADR-0009 names
+  which run each came from; keying on the date alone would forbid the evidence
+  rather than the contradiction, which is the pressure this spec must not
+  create.
+
+- **FG-7 (Unwanted):** If a reading omits its quantity, its subject, its value,
+  its unit, its date or its source, or its date is not `YYYY-MM-DD`, then the
+  stage shall fail naming the line. An undated reading is a present-tense claim,
+  which is failure 4.
+
+- **FG-8 (Ubiquitous):** The number of readings recorded for each
+  subject-and-quantity pair shall itself be a figure, so that prose stating how
+  many times something was measured is produced rather than counted by hand.
+  Failure 7 is a count spelled as an English word; a mechanism that only sees
+  digits misses it.
+
+- **FG-9 (Unwanted):** If a tracked document cites a figure key the manifest
+  does not define, or a reading the ledger does not hold, then the stage shall
+  fail naming the citation and the document. A cross-reference to a figure that
+  has since been deleted is a live defect in this tree today
+  (`specs/0014-blueprint-validation.md` cites an 87% share the README does not
+  contain).
 
 - **FG-10 (Unwanted):** If the governed root does not carry `src/septacore/`,
   `AGENTS.md` and `specs/`, then the stage shall refuse, report *could not

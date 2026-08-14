@@ -5,11 +5,14 @@ gate regenerates it and compares byte for byte; every other published number in
 this repository was a claim with no link to whatever produced it, and four
 consecutive remediation rounds each corrected one and shipped another.
 
-A **figure** is recomputable from the present tree by a callable here, so it
-lives in the generated `FIGURES.md` and cannot go stale for a single commit.
-The complementary artifact -- a **reading**, a measurement of a past state or of
-another repository, which is never recomputed and never corrected -- is
-specified separately and is not part of this module yet.
+Two artifacts, and the split between them is the whole design:
+
+* a **figure** is recomputable from the present tree by a callable here, so it
+  lives in the generated `FIGURES.md` and cannot go stale for a single commit;
+* a **reading** is not -- a foreign repository, a past commit, a retired
+  catalog, a timing -- so it lives dated in `specs/readings.jsonl`, and it is
+  never corrected, because evidence edited to match today is destroyed
+  evidence (FG-5).
 
 Gate entry point::
 
@@ -21,13 +24,24 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 FIGURES_MD = "FIGURES.md"
+READINGS = Path("specs") / "readings.jsonl"
 REGENERATE_COMMAND = "python -m septacore.figures --write"
+
+# FG-9: how prose points at a figure or a reading instead of restating it.
+FIGURE_CITATION = re.compile(r"\[figure:\s*(?P<key>[A-Za-z0-9._\-]+)\]")
+READING_CITATION = re.compile(
+    r"\[reading:\s*(?P<subject>[^\]/@]+)/(?P<quantity>[^\]/@]+)@(?P<date>[^\]]+)\]"
+)
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+READING_FIELDS = ("subject", "quantity", "value", "unit", "date", "source")
 
 # FG-10: what the producers need in order to be about a real repository.
 REQUIRED_PATHS = ("src/septacore", "AGENTS.md", "specs")
@@ -41,6 +55,10 @@ class ProducerError(RuntimeError):
     """FG-12: a producer could not compute its figure."""
 
 
+class ReadingsError(RuntimeError):
+    """FG-6/FG-7: the readings ledger is malformed or contradicts itself."""
+
+
 @dataclass(frozen=True)
 class Figure:
     """One published quantity and the callable that produces it."""
@@ -50,6 +68,29 @@ class Figure:
     unit: str
     producer: str
     compute: Callable[[Path], object]
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One measurement of a past state or of another repository (FG-5)."""
+
+    subject: str
+    quantity: str
+    value: object
+    unit: str
+    date: str
+    source: str
+
+    @property
+    def identity(self) -> tuple[str, str, str, str]:
+        """FG-6: what makes two rows the same measurement.
+
+        The source is part of it, deliberately. `council` carries three
+        overhead readings taken on one day, and ADR-0009 names which run each
+        came from; keying on the date alone would forbid the evidence rather
+        than the contradiction.
+        """
+        return (self.subject, self.quantity, self.date, self.source)
 
 
 # --------------------------------------------------------------------------
@@ -235,11 +276,62 @@ class Figures:
         """FG-10: are these producers about a repository that exists here?"""
         return all((self.root / required).exists() for required in REQUIRED_PATHS)
 
+    # --- readings ------------------------------------------------------
+
+    def readings(self) -> list[Reading]:
+        """FG-5/FG-6/FG-7: the dated ledger, validated on every read."""
+        ledger = self.root / READINGS
+        if not ledger.is_file():
+            return []
+        readings: list[Reading] = []
+        for number, line in enumerate(ledger.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            where = f"{READINGS.as_posix()}:{number}"
+            try:
+                row = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise ReadingsError(f"{where}: not valid JSON: {exc}") from exc
+            if not isinstance(row, dict):
+                raise ReadingsError(f"{where}: a reading must be a JSON object")
+            for field in READING_FIELDS:
+                # FG-7: an undated reading is a present-tense claim, which is
+                # exactly the shape of failure 4.
+                if row.get(field) in (None, ""):
+                    raise ReadingsError(f"{where}: reading omits {field!r}")
+            if not ISO_DATE.match(str(row["date"])):
+                raise ReadingsError(
+                    f"{where}: date {row['date']!r} is not YYYY-MM-DD"
+                )
+            readings.append(Reading(
+                subject=str(row["subject"]), quantity=str(row["quantity"]),
+                value=row["value"], unit=str(row["unit"]),
+                date=str(row["date"]), source=str(row["source"]),
+            ))
+        _reject_contradictions(readings)
+        return sorted(readings, key=lambda r: (r.subject, r.quantity, r.date, r.source))
+
     # --- figures -------------------------------------------------------
 
     def figures(self) -> list[Figure]:
-        """FG-1: the structural table."""
-        return STRUCTURAL(self.root)
+        """FG-1/FG-8: the structural table, plus one count per reading pair."""
+        table = STRUCTURAL(self.root)
+        pairs: dict[tuple[str, str], int] = {}
+        for reading in self.readings():
+            pairs[(reading.subject, reading.quantity)] = (
+                pairs.get((reading.subject, reading.quantity), 0) + 1
+            )
+        for (subject, quantity), total in sorted(pairs.items()):
+            table.append(Figure(
+                key=f"{subject}.{quantity}.readings",
+                quantity=f"recorded readings of {quantity} on `{subject}`",
+                unit="count",
+                producer=f"rows in `{READINGS.as_posix()}`",
+                # B023 does not apply: total is bound per iteration by default.
+                compute=(lambda _r, n=total: n),
+            ))
+        return table
 
     def rows(self) -> list[tuple[Figure, object]]:
         """FG-12: every figure with its value, or a failure naming the key."""
@@ -252,6 +344,39 @@ class Figures:
                     f"{figure.key}: producer failed: {type(exc).__name__}: {exc}"
                 ) from exc
         return computed
+
+    # --- citations -----------------------------------------------------
+
+    def documents(self) -> list[Path]:
+        """FG-9: the prose this stage reads. The generated manifest is not in
+        it -- a file the gate rewrites cannot carry a dangling reference."""
+        found = [p for p in sorted(self.root.glob("*.md")) if p.name != FIGURES_MD]
+        found += sorted((self.root / "specs").rglob("*.md"))
+        return found
+
+    def dangling_citations(self) -> list[str]:
+        """FG-9: citations of a figure or reading that does not exist."""
+        keys = {figure.key for figure in self.figures()}
+        recorded = {(r.subject, r.quantity, r.date) for r in self.readings()}
+        dangling: list[str] = []
+        for document in self.documents():
+            relative = document.relative_to(self.root).as_posix()
+            text = document.read_text(encoding="utf-8")
+            for match in FIGURE_CITATION.finditer(text):
+                if match.group("key") not in keys:
+                    dangling.append(f"{relative} cites {match.group(0)}, which no figure defines")
+            for match in READING_CITATION.finditer(text):
+                identity = (
+                    match.group("subject").strip(),
+                    match.group("quantity").strip(),
+                    match.group("date").strip(),
+                )
+                if identity not in recorded:
+                    dangling.append(
+                        f"{relative} cites {match.group(0)}, which the readings ledger does "
+                        "not hold"
+                    )
+        return dangling
 
     # --- the RM-6 contract ---------------------------------------------
 
@@ -273,6 +398,12 @@ class Figures:
             "was true of eight of its eleven rows is one of the seven defects that produced",
             "this mechanism (FG-4).",
             "",
+            "Prose cites rather than restates. The two forms are read by the gate, which",
+            "fails on a citation neither table below defines (FG-9):",
+            "",
+            "- a figure, by key, in square brackets after the word `figure` and a colon;",
+            "- a reading, likewise after `reading`, as `subject/quantity@YYYY-MM-DD`.",
+            "",
             "## Figures",
             "",
             "Recomputed from this tree on every gate run.",
@@ -284,6 +415,22 @@ class Figures:
             lines.append(
                 f"| `{figure.key}` | {figure.quantity} | {value} | {figure.unit} "
                 f"| {figure.producer} |"
+            )
+        lines += [
+            "",
+            "## Readings",
+            "",
+            "Measurements of a past state, another repository, or a retired catalog (FG-5).",
+            "**Never recomputed and never corrected** -- a reading edited to agree with",
+            f"today is destroyed evidence. Recorded in `{READINGS.as_posix()}`.",
+            "",
+            "| Subject | Quantity | Value | Unit | Date | Source |",
+            "| :--- | :--- | ---: | :--- | :--- | :--- |",
+        ]
+        for reading in self.readings():
+            lines.append(
+                f"| `{reading.subject}` | {reading.quantity} | {reading.value} "
+                f"| {reading.unit} | {reading.date} | {reading.source} |"
             )
         lines.append("")
         return "\n".join(lines)
@@ -306,8 +453,22 @@ class Figures:
         return target
 
 
+def _reject_contradictions(readings: list[Reading]) -> None:
+    """FG-6: one measurement may not hold two values."""
+    seen: dict[tuple[str, str, str, str], Reading] = {}
+    for reading in readings:
+        previous = seen.get(reading.identity)
+        if previous is not None and previous.value != reading.value:
+            raise ReadingsError(
+                f"{reading.subject}/{reading.quantity}@{reading.date} "
+                f"({reading.source}) is recorded both as {previous.value} and as "
+                f"{reading.value}; two runs are two readings, so say which"
+            )
+        seen[reading.identity] = reading
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Gate entry point: --check verifies the manifest is fresh."""
+    """Gate entry point: --check verifies freshness, the ledger and citations."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="repository root")
     mode = parser.add_mutually_exclusive_group()
@@ -331,16 +492,27 @@ def main(argv: list[str] | None = None) -> int:
         if args.write:
             print(f"[figures] wrote {manifest.write()}")
             return 0
+        dangling = manifest.dangling_citations()
         total = len(manifest.rows())
         stale = manifest.is_stale()
+    except ReadingsError as exc:
+        print(f"[figures] RED - {exc}")
+        return 1
     except ProducerError as exc:
         print(f"[figures] RED - {exc}")
         return 1
 
+    for citation in dangling:
+        print(f"[figures] RED - {citation}")
+    if dangling:
+        return 1
     if stale:
         print(f"[figures] RED - {FIGURES_MD} is stale; run: {REGENERATE_COMMAND}")
         return 1
-    print(f"[figures] GREEN - {total} figures match their producers")
+    print(
+        f"[figures] GREEN - {total} figures match their producers, "
+        f"{len(manifest.readings())} readings dated"
+    )
     return 0
 
 

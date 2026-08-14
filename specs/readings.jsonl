@@ -1,0 +1,18 @@
+# SPEC-0015 FG-5: measurements that CANNOT be recomputed from this tree.
+# Append-only. A reading is never corrected -- evidence edited to agree with
+# today is destroyed evidence. Two runs are two rows; say which run in `source`.
+# Fields: subject, quantity, value, unit, date, source. Validated by
+# `python -m septacore.figures --check`.
+{"subject": "council", "quantity": "gate-overhead", "value": 421, "unit": "ms", "date": "2026-08-13", "source": "ADR-0009 P-7 capstone run, before septa-124 collapsed the per-step census loop"}
+{"subject": "council", "quantity": "gate-overhead", "value": 166, "unit": "ms", "date": "2026-08-13", "source": "ADR-0009 P-7 table, after septa-124"}
+{"subject": "council", "quantity": "gate-overhead", "value": 211, "unit": "ms", "date": "2026-08-13", "source": "ADR-0009 re-verification after the five merges #46-#50"}
+{"subject": "climatenews", "quantity": "gate-overhead", "value": 461, "unit": "ms", "date": "2026-08-13", "source": "ADR-0009 P-7 capstone run"}
+{"subject": "climatenews", "quantity": "gate-overhead", "value": 199, "unit": "ms", "date": "2026-08-13", "source": "ADR-0009 re-verification after the five merges #46-#50"}
+{"subject": "septacore", "quantity": "traceability", "value": "144/144", "unit": "requirements", "date": "2026-08-13", "source": "python -m septacore.traceability in a detached worktree at commit 4df24cc"}
+{"subject": "septacore", "quantity": "output-contract-chars", "value": 158, "unit": "chars", "date": "2026-08-13", "source": "len(describe_type(TaskPlan)) in a detached worktree at commit 4df24cc, before PS-19"}
+{"subject": "septacore", "quantity": "system-prompt-chars", "value": 8262, "unit": "chars", "date": "2026-08-13", "source": "render_system_prompt in a detached worktree at commit 4df24cc, TriageAgent.plan_task on septa-32"}
+{"subject": "septacore", "quantity": "payload-chars", "value": 1818, "unit": "chars", "date": "2026-08-13", "source": "render_payload in a detached worktree at commit 4df24cc, from the root C:\\Users\\35845\\SeptaCore"}
+{"subject": "septacore", "quantity": "injected-chars", "value": 10080, "unit": "chars", "date": "2026-08-13", "source": "system prompt plus payload in a detached worktree at commit 4df24cc"}
+{"subject": "septacore", "quantity": "payload-constant", "value": 1791, "unit": "chars", "date": "2026-08-14", "source": "len(render_payload) for TriageAgent.plan_task on septa-32 minus len(json.dumps(str(repo_root))) plus 2, rendered by the ADR-0007 section-3 snippet in a detached worktree at commit 4df24cc; a constant of one method against one bead, not of the harness"}
+{"subject": "council", "quantity": "steps-run", "value": 11, "unit": "steps", "date": "2026-08-13", "source": "ADR-0009 P-7 capstone table: 11 of 11 applicable steps ran, GREEN"}
+{"subject": "climatenews", "quantity": "steps-run", "value": 2, "unit": "steps", "date": "2026-08-13", "source": "ADR-0009 P-7 capstone table: 2 of 2 applicable steps ran, GREEN"}
