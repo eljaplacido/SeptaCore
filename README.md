@@ -22,7 +22,7 @@ septacore check              # the gate
 
 | | |
 | :--- | :--- |
-| Maturity | **Plateau reached** — all [figure: plateau.holding](FIGURES.md) of ADR-0009's [figure: plateau.criteria](FIGURES.md) criteria hold |
+| Maturity | **Plateau reached** — [figure: plateau.holding](FIGURES.md) of ADR-0009's [figure: plateau.criteria](FIGURES.md) criteria hold; **P-6 (the overhead ceiling) is false** and withdrawn |
 | Size | Zero runtime dependencies (`dependencies = []` in `pyproject.toml`); Python ≥ 3.10. [figure: src.lines](FIGURES.md) source lines against [figure: tests.lines](FIGURES.md) test lines |
 | Specification | [figure: articles](FIGURES.md) constitutional articles · [figure: adrs](FIGURES.md) ADRs · [figure: traceability.verified](FIGURES.md) of [figure: traceability.declared](FIGURES.md) EARS requirements claimed by an executing test, or the gate goes RED |
 | Gate | [figure: gate.builtin_steps](FIGURES.md) built-in steps or a project's own · **[figure: gate.exit_codes](FIGURES.md)-value exit contract** · identical locally and in CI |
@@ -239,8 +239,11 @@ bound by a test *and* a mutant:
   equals the steps attempted.
 - **Installed-ness is proven, not guessed.** `AGENTS.md` is an industry-standard
   filename; only an artifact SeptaCore itself writes counts.
-- **The harness reports its own overhead** separately from the work it runs —
-  7 ms on this repository, 166 ms on an 11-step project.
+- **The harness reports its own overhead** separately from the work it runs, and
+  it reports it on *every* run rather than in a document: `septacore check` ends
+  with a line reading `[check] harness overhead <n>ms, steps <t>s`. Read that
+  line instead of trusting a figure here — on this repository the same six steps
+  vary by a factor of two between consecutive runs.
 
 ### 4.2 The data plane — a Git-bound ledger
 
@@ -386,7 +389,7 @@ flowchart TB
 | **4 Epistemic routing** | **Rejected on evidence** | Measured **61.2%** against a 44.9% baseline; Chaotic recall **0%**. Reopening needs new measurement, not a trigger |
 | **5 Context transport** | Not justified | Compression measured **0.9–1.4%** compressible (n=93), plus a contract-corrupting incident |
 | **5 Trust / policy** | **No seam** | No call site asks "is this permitted". Trigger: agent write credentials or an MCP integration |
-| **6 Evaluation** | **Built, self-verifying** | One gate, 24 requirements, 4 exit states, census, dry-run, overhead budget, mutation catalog |
+| **6 Evaluation** | **Built, self-verifying** | One gate ([SPEC-0012](specs/0012-declared-gate.md)), 4 exit states, census, dry-run, mutation catalog; overhead is *reported* but its budget is unenforced (ADR-0009 P-6) |
 | **7 Supervised refinement** | Doubly blocked | Presupposes 3-L2 and 5-policy |
 
 **Three of those rows are the most valuable output of this project.** Planes 4,
@@ -402,8 +405,11 @@ rule is a property, not a feature count:
 > not itself, without lying about it.**
 
 [ADR-0009](specs/adr/0009-the-plateau.md) makes that twelve mechanically
-checkable criteria. **All twelve hold**, and the capstone was run rather than
-argued:
+checkable criteria. **Eleven hold; P-6 does not** — the 500 ms overhead ceiling
+is false on real repositories, and the suite assertion meant to police it runs
+against a fabricated tree small enough that it has never been in a position to
+fail. That is recorded in the ADR with its readings rather than quietly repaired.
+The capstone was run rather than argued:
 
 | | `archetypeagents/council` | `climatenews` |
 | :--- | :--- | :--- |
@@ -463,9 +469,60 @@ capabilities have been cancelled this way.
 **Adoption is subtractive.** A project must never be made to fabricate an
 artifact to get a verdict — `init` writes one file at any project size, and the
 specification, memory and skill stages become applicable only when a project
-asks for them. Measured cost of that adaptivity: **7 ms** of harness overhead on
-this repository, **166 ms** on an 11-step project, **461 ms** on a 1,300-file
-one — against a 500 ms ceiling that is now a failing test rather than a promise.
+asks for them. The cost of that adaptivity is gate overhead — wall clock minus
+the sum of step durations — and **the gate prints it on every run**, so nothing
+here needs to be taken on trust: run `septacore check` and read the
+`harness overhead` line. On this repository it is milliseconds; on the two
+foreign projects it is hundreds of milliseconds; on the largest trees measured
+it exceeds the 500 ms ceiling outright. Every reading ever taken, on every
+repository, in both directions, is tabulated with its date and its source in
+[ADR-0009](specs/adr/0009-the-plateau.md) — which is where a completeness claim
+belongs, since the previous revision of this sentence made one here and it was
+wrong twice over: it named three repositories when overhead had been measured on
+five, and it quoted one of each project's two readings.
+
+**No tree size is published on this page either, and the reason is the most
+useful thing this section has to say about numbers in prose.** Two revisions ago
+this paragraph compared `climatenews`'s census-*matched* count against
+`council`'s raw `os.walk` total and drew a conclusion from the comparison; they
+were never the same quantity and the conclusion was wrong. The revision that
+replaced it published a raw `os.walk` of this repository as if it were a
+property of the repository. It is not one: a raw walk counts `.venv` and `.git`,
+so the overwhelming majority of it describes the developer's machine, and it
+moves on every `pip install`, every commit and every `git gc`. Two walks minutes
+apart during that same review disagreed with each other.
+
+What a reader actually needs is the **pruned** walk — `os.walk` with
+`septacore.gate.IGNORED_DIRS` applied, which is the only denominator the census
+is ever charged for. For this repository that regenerates in one command, so run
+it rather than read it:
+
+```powershell
+python -c "import os; from septacore.gate import IGNORED_DIRS; d=f=0
+for root, dirs, files in os.walk('.'):
+    dirs[:] = [x for x in dirs if x not in IGNORED_DIRS]; d += len(dirs); f += len(files)
+print(d, 'dirs /', f, 'files')"
+```
+
+For the foreign repositories it cannot be run from here at all, and
+[ADR-0009](specs/adr/0009-the-plateau.md) tabulates every tree, both ways, with
+the date it was walked.
+
+Two conclusions from that record survive without restating it. **The largest
+tree overhead has ever been measured on is `climatenews`, not `council`** — on
+every denominator, which is the opposite of what this page said before the two
+were counted the same way. And **both `council` and this repository are smaller
+than the fabricated tree the suite's own budget assertion builds**, which is not
+an argument that the assertion is strong; it is the precise reason "too small"
+was never the right description of what is wrong with it.
+
+The 500 ms ceiling is **not enforced**. Overhead exceeds it outright on the two
+largest trees it has been measured on, while the assertion meant to police it
+runs against a fabricated tree and has never read anywhere near the budget it
+polices (ADR-0009 P-6, `septa-129`/`130`). The small-project half of the claim
+survives the measurement; the large-project half does not, and between the
+largest governed project and the smallest tree that breaks the ceiling nothing
+has been measured at all, so that band is untested rather than supported.
 
 ## 8. Use cases
 
