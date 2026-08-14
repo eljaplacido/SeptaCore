@@ -22,16 +22,45 @@ class TaskPlan:
     Generative methods may only return typed values like this one; applying
     the plan to the filesystem is deterministic-tool territory
     (AGENTS.md, Article II, rule 5).
+
+    PS-24: every field declares what it is FOR in its own metadata, and
+    `describe_type` renders that sentence beside the field. The purposes are
+    descriptive and are enforced by nothing -- PS-20 binds renderer and decoder
+    over types, not over these. Field names, types and order are unchanged by
+    that clause, and adding a purpose to a field changes only the rendered
+    contract.
     """
 
-    bead_id: str
-    failing_test_path: str
-    steps: tuple[str, ...]
-    rationale: str
+    bead_id: str = field(
+        metadata={"purpose": "The bead this plan is for; copy it from the argument."}
+    )
+    failing_test_path: str = field(
+        metadata={"purpose": "Where the Iron Rail's first failing test is authored."}
+    )
+    steps: tuple[str, ...] = field(
+        metadata={
+            "purpose": "The ordered, atomic, independently verifiable actions to take."
+        }
+    )
+    rationale: str = field(
+        metadata={"purpose": "Why this plan, naming the spec in specs/ it traces to."}
+    )
     # KN-10: what the plan depends on being true. A field rather than prose,
     # because prose asking a model to flag uncertainty is advice it may skip
     # and a required field is one the decoder refuses to build without.
-    open_questions: tuple[str, ...] = ()
+    #
+    # PS-24: the measured field. The instruction already demands this in a
+    # 534-character paragraph and the arm carrying it scored 0.10 against a
+    # control's 0.90; the control's advantage was one sentence at its contract.
+    open_questions: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "purpose": (
+                "Assumptions this plan depends on that you could not verify from "
+                "the context given -- record them here and plan anyway."
+            )
+        },
+    )
 
 
 @dataclass

@@ -143,11 +143,16 @@ its least-pinned term.*
 axis is portable; the payload half is not, because the agent-state block
 serializes `repo_root` and the payload is therefore
 `K + len(json.dumps(str(repo_root))) - 2` chars, where `K` is a constant of one
-method against one bead and not of the harness. **`K` is not a numeral here.**
-This paragraph published `K == 1,811` and three payload figures derived from it
-— 1,816 from `C:\x`, 1,838 here, 1,877 from a 60-character temp worktree — and
-the last of the three contradicted the identity in its own line: 1,811 + 66 − 2
-is 1,875, not 1,877 (`septa-145`). All four are deleted rather than refreshed.
+method against one bead and not of the harness. **`K` is not a numeral here**,
+and this commit is the demonstration: PS-24 adds a purpose sentence to each of
+`TaskPlan`'s five fields, which moves `K` away from the
+[reading: septacore/payload-constant@2026-08-14](../../FIGURES.md) rendered at
+`4df24cc` — one commit, four figures, had any survived (`septa-146`). An earlier
+revision of this paragraph published `K == 1,811` and three payload figures
+derived from it — 1,816 from `C:\x`, 1,838 here, 1,877 from a 60-character temp
+worktree — and the last of the three contradicted the identity in its own line:
+1,811 + 66 − 2 is 1,875, not 1,877 (`septa-145`). All four were deleted rather
+than refreshed, which is the only reason PS-24 falsifies nothing published here.
 ADR-0007 §3 names the snippet that renders both strings, it invokes no model,
 and a benchmark axis owes the reader a command rather than a numeral with a
 two-commit lifetime. The previous revision of this

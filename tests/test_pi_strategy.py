@@ -14,7 +14,8 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from dataclasses import fields as dataclasses_fields
 from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
@@ -613,6 +614,84 @@ class TestRenderedContract:
         rendered = describe_type(Node)
         assert "- `child`: Node | null" in rendered, "rendered by name"
         assert rendered.count("with fields:") == 1, "expanded at most once"
+
+
+@dataclass(frozen=True)
+class Purposed:
+    """PS-24: one field declaring a purpose, one declaring none.
+
+    Both are needed in one fixture. The purposed field proves the sentence
+    reaches the contract; the plain field proves the clause is additive, which
+    is the property that keeps every existing rendered contract unchanged.
+    """
+
+    described: str = field(
+        default="",
+        metadata={"purpose": "What this field is for, stated at the contract."},
+    )
+    plain: str = ""
+
+
+class TestFieldPurpose:
+    """PS-24: a field's declared purpose reaches the model at the contract.
+
+    Measured, not supposed. An external benchmark scored 0.10 against a raw-Pi
+    control's 0.90 over 8 discordant pairs (p = 0.0078) on a fixture whose
+    correct answer is to record an unverifiable assumption in `open_questions`;
+    nine of the ten failures were that omission. `plan_task`'s docstring already
+    carried a 534-character paragraph demanding exactly that, and it reaches the
+    payload intact. The control's whole advantage was one sentence beside the
+    field in its output contract. Placement, not volume.
+    """
+
+    def test_ps24_a_declared_purpose_reaches_the_rendered_contract(self) -> None:
+        rendered = describe_type(Purposed)
+        assert (
+            "- `described`: str — What this field is for, stated at the contract."
+            in rendered
+        ), "the purpose is not stated at the point of the output contract"
+
+    def test_ps24_a_field_without_a_purpose_renders_exactly_as_before(self) -> None:
+        """Additive: no existing contract may change meaning under PS-24."""
+        rendered = describe_type(Purposed)
+        assert "- `plain`: str\n" in rendered or rendered.endswith("- `plain`: str")
+        assert "- `plain`: str —" not in rendered, "an em dash with nothing after it"
+
+    def test_ps24_every_taskplan_field_declares_a_purpose(self) -> None:
+        """D4: a mechanism exercised on one field is a mechanism with one test."""
+        missing = [
+            f.name for f in dataclasses_fields(TaskPlan) if not f.metadata.get("purpose")
+        ]
+        assert missing == [], f"TaskPlan fields with no declared purpose: {missing}"
+
+    def test_ps24_the_open_questions_purpose_is_the_benchmarked_sentence(self) -> None:
+        """The one field the measurement is actually about."""
+        rendered = describe_type(TaskPlan)
+        line = next(
+            line for line in rendered.splitlines() if line.startswith("- `open_questions`")
+        )
+        assert line.startswith("- `open_questions`: tuple[str, ...] — "), line
+        assert len(line) > len("- `open_questions`: tuple[str, ...] — "), (
+            "open_questions reaches the contract with a type and no purpose, which "
+            "is the measured 0.10-against-0.90 configuration"
+        )
+
+    def test_ps24_a_purpose_is_documentation_and_never_a_constraint(self) -> None:
+        """PS-24's scope statement, executable.
+
+        PS-20 binds renderer and decoder over TYPES. A purpose is enforced by
+        nothing, so a payload that flatly contradicts one is still valid — and
+        PS-20's corpus guard is not expected to cover purpose strings. Reading a
+        purpose as a constraint would make PS-20 false in its own direction.
+        """
+        decoded = decode_payload(
+            json.dumps({"described": "nothing to do with the stated purpose",
+                        "plain": "x"}),
+            Purposed,
+        )
+        assert decoded == Purposed(
+            described="nothing to do with the stated purpose", plain="x"
+        )
 
 
 class TestPromptDecoderAgreement:
