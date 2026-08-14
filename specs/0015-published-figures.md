@@ -320,9 +320,11 @@ FG-7 saw six well-formed fields, FG-9 saw no dangling citation, and FG-3 compare
 `FIGURES.md` to a fresh render of the *edited* ledger, which matched. Five
 requirements passed over a destroyed row. That is the same shape as every failure
 in the list above — a property everybody believed was held, held by nothing — and
-it is recorded here rather than in a commit message because the eighth
-consecutive round of false published claims is not evidence that the authors need
-to be more careful.
+it is recorded here rather than in a commit message because **this is the ninth
+consecutive round in which this repository has shipped a false published claim.**
+Nine rounds is not evidence that the authors need to be more careful. It is
+evidence that care is not the mechanism, which is the whole premise of Article IX
+and the reason a correction that adds no requirement is not a correction.
 
 The false universal that made this round necessary belongs here too, because it
 is the emblem of the class. ADR-0007's correction of failure 5 closed with
