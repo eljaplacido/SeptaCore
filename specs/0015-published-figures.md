@@ -2,7 +2,7 @@
 
 - **Status:** Active
 - **Date:** 2026-08-14
-- **Beads:** septa-143
+- **Beads:** septa-143, septa-149 (FG-13/FG-14)
 - **Traces to:** SPEC-0006 (RM-6 regenerate-and-compare, whose contract this
   generalises), SPEC-0012 (DG-4, the not-applicable rule this stage obeys),
   ADR-0007 (the injection-budget corrections), ADR-0009 (the per-run reading
@@ -148,6 +148,136 @@ ledger validates *shape* and *contradiction*, never value.
   row. RM-10's rule: a quantity that cannot be measured is a fact about the
   repository, and swallowing it publishes a table with a hole in it.
 
+- **FG-13 (Unwanted):** If a reading held by `specs/readings.jsonl` at any commit
+  reachable from `HEAD` is absent at `HEAD`, or present with a different value,
+  unit or source, then the stage shall fail naming the row and the commit that
+  holds it. A row is only ever appended; **deleting one, or editing one, is never
+  how this file changes.** Where the file's prior state cannot be read, the stage
+  shall report *could not measure* and never GREEN.
+
+  This was stated in prose from the day the ledger was written. The file's own
+  header and the generated `FIGURES.md` both carry *"Append-only. A reading is
+  never corrected — evidence edited to agree with today is destroyed evidence"*,
+  and it was encoded in **no requirement and no test**. The series that wrote this
+  requirement then violated it twice with the gate GREEN throughout: a rebase
+  edited `septacore/payload-constant@2026-08-14` from `1811` to `1791` and
+  rewrote its source, and deleted `septacore/beads-total` and
+  `septacore/beads-closed` outright. FG-5 said a reading is never corrected; FG-5
+  is a rule about where a measurement is *recorded*, and nothing anywhere was a
+  rule about what may happen to it afterwards. A property held only in prose is a
+  property the gate does not hold.
+
+- **FG-14 (Unwanted):** If a tracked document cites a reading whose subject,
+  quantity and date match more than one row that no later row supersedes, then
+  the stage shall fail naming the citation and every row it matches.
+
+  A citation is a promise that following it yields one value, and
+  `subject/quantity@date` is not unique. FG-6 keys a reading's identity on its
+  **source** as well, deliberately, so that `council`'s three overhead readings
+  from one day can coexist — right for the ledger, and not sufficient for a
+  citation. After the supersession recorded below,
+  `septacore/payload-constant@2026-08-14` matches three rows holding two values,
+  and four documents cite it. One citation resolving to two values is failure 3
+  and failure 5 arriving in a new place. Multiplicity nothing cites stays legal,
+  because it is evidence; multiplicity a document *points at* is a claim, and a
+  claim with two values is false whichever one the reader takes.
+
+## How a reading is withdrawn: supersession, not deletion
+
+A recorded value can be wrong, or can turn out never to have been a reading at
+all. FG-13 forbids repairing it in place, so the ledger needs a way to say *this
+row is no longer the one to read* that is itself an append.
+
+A reading may carry one optional field, and this is its whole shape:
+
+```json
+"supersedes": {"date": "YYYY-MM-DD", "why": "<free text, required>"}
+```
+
+A row carrying it supersedes **every earlier row in the file with the same
+`subject`, the same `quantity`, and that `date`.** Three consequences, each
+chosen rather than fallen into:
+
+- **Earlier means earlier in the file.** That is well defined only because FG-13
+  makes the file append-only, so the two requirements hold each other up: without
+  FG-13 the ordering is not evidence of anything, and without supersession FG-13
+  would forbid ever correcting the record.
+- **The date is named rather than implied.** A supersession therefore cannot
+  silently swallow a reading of the same quantity taken on a different day and
+  appended later.
+- **`why` is required and free text.** A withdrawal that states no reason is the
+  deletion FG-13 forbids, wearing a field.
+
+Nothing is removed. The superseded rows stay, `FIGURES.md` renders them, and
+FG-8's count still counts them — how many times a thing was measured is not
+changed by later deciding that one of the measurements should not be read.
+
+The two kinds of supersession are different, and the second is why this is not
+simply called *correction*:
+
+1. **A better measurement of the same quantity.** `payload-constant` was recorded
+   from an unpinned working tree; the superseding row carries the value rendered
+   in a detached worktree at a named commit, by the command that renders it. The
+   superseded row is not wrong about the tree it was taken from — it is
+   unreproducible, which is a different defect and is why the new row exists.
+2. **Withdrawal, because the quantity was never a reading.** FG-5 makes a
+   recomputable quantity a **figure**. `septacore/beads-total` and
+   `septacore/beads-closed` are recomputed from a ledger in this tree by
+   `python -m septacore.beads list`, so they were misfiled the day they were
+   written. The right response is not to delete them — that is how the file lost
+   them once already — but to append a row recording that they are withdrawn as
+   readings, and why. Their value is the string `withdrawn`, because FG-7 forbids
+   an empty one and restating the number would republish the misfiling.
+
+## FG-13's comparison base, and how it can be defeated
+
+The check needs a prior state to compare `HEAD` against. There were two
+candidates and they fail differently.
+
+**Chosen: Git history.** `git log HEAD -- specs/readings.jsonl` for the commits
+that touched the file, `git show <sha>:specs/readings.jsonl` for what each held,
+and every row found there must still be present at `HEAD`.
+
+**Rejected: an in-file hash chain.** It is self-contained, needs no repository,
+and never degrades to could-not-measure — real advantages, since the chosen
+mechanism does both. It was rejected because it is defeated by precisely the
+operation that caused this defect. The rebase that edited a row rewrote the whole
+file, and any tool able to do that recomputes a chain over the edited rows in the
+same pass. A seal stored beside the thing it seals, and regenerated by the same
+command that edits it, is a checksum of the editor's own work.
+
+**Declared defeat modes.** Every honesty mechanism in this repository that left a
+weakness implied has had that weakness found by an adversary within one round, so
+they are stated rather than left to be discovered:
+
+1. **A history rewrite defeats it completely, and that is how the violation it
+   exists for was committed.** The check reads only the history `HEAD` can reach.
+   `git rebase`, `git commit --amend` and `git filter-branch` rewrite that
+   history, so a row deleted *during* a rewrite is a row no reachable commit ever
+   held. The three rows FG-13 now protects were recovered by hand from
+   `wip/all-streams-2026-08-14`, a branch the check cannot see, and **FG-13 would
+   not have caught the deletion it was written for.** It catches an edit committed
+   *on top of* an honest history; it does not catch an edit committed *by
+   rewriting* one. What a rewrite still leaves behind is outside the file — a
+   reflog, a diverged remote, a changed sha — which is the whole reason Git
+   history beat the chain rather than a claim that it is safe.
+2. **A shallow clone measures nothing, and says so.** With only `HEAD` fetched
+   the check compares the file to itself. It therefore reports *could not
+   measure* when `git rev-parse --is-shallow-repository` is true, rather than the
+   GREEN a zero denominator would otherwise buy. `.github/workflows/check.yml`
+   sets `fetch-depth: 0` for this requirement alone; a CI configuration that
+   forgets it turns the stage amber, never green.
+3. **No repository, no `git`, no history for the file** — *could not measure*,
+   never RED. GT-6 and FG-10's rule: a stage that cannot see the evidence has not
+   found the evidence sound.
+4. **A row's first commit is unprotected**, having no earlier state to differ
+   from. FG-13 protects evidence from later revision, never from its author. A
+   reading that is wrong when written stays wrong until something supersedes it.
+5. **It is blind to order and to everything that is not a row.** It asks only
+   whether every row ever committed is still present. Reordering the file, or
+   rewriting its comments and its header — including the sentence that states the
+   append-only rule — passes.
+
 ## Non-goals
 
 - **Extracting numbers from prose and checking them.** Rejected on evidence.
@@ -178,3 +308,29 @@ regenerable-and-correct; three of the seven historical failures were found still
 live in the tree, and six further defects of the same class were found that no
 previous round had recorded. The three live ones and the six new ones are listed
 in the migration section of the pull request that introduced this spec.
+
+**FG-13 and FG-14 were added on 2026-08-14, one round later, and their provenance
+is this spec's own mechanism failing** (`septa-149`). The rebase that split a
+working tree into the thirteen-commit stack this requirement lands on edited
+`septacore/payload-constant@2026-08-14` from `1811` to `1791` and deleted
+`septacore/beads-total` and `septacore/beads-closed`. The gate was GREEN before
+that change and GREEN after it, because nothing compared the ledger to its own
+past: FG-6 saw no contradiction (the edit replaced a row rather than adding one),
+FG-7 saw six well-formed fields, FG-9 saw no dangling citation, and FG-3 compares
+`FIGURES.md` to a fresh render of the *edited* ledger, which matched. Five
+requirements passed over a destroyed row. That is the same shape as every failure
+in the list above — a property everybody believed was held, held by nothing — and
+it is recorded here rather than in a commit message because the eighth
+consecutive round of false published claims is not evidence that the authors need
+to be more careful.
+
+The false universal that made this round necessary belongs here too, because it
+is the emblem of the class. ADR-0007's correction of failure 5 closed with
+*"1,811 is true of no tree at all"* — a universal quantifier, written inside the
+sentence whose purpose was to end false claims, and false: `K` is exactly `1811`
+at `b76881c` and `d804243`, two commits of the very stack that shipped the
+sentence (`septa-150`). A claim over *every tree* cannot be checked by any
+mechanism in this spec, and the rule that follows from it is narrower than a
+requirement and belongs in prose: **do not quantify over what you did not
+enumerate.** State the trees you measured, the commits you measured them at, and
+the command.

@@ -1,7 +1,7 @@
 """Executable form of SPEC-0015 (specs/0015-published-figures.md).
 
-Each test names the EARS requirement it encodes (FG-1 .. FG-12).
-Bead: septa-143.
+Each test names the EARS requirement it encodes (FG-1 .. FG-14).
+Beads: septa-143, septa-149.
 
 The skeleton fixture copies the parts of this repository the producers read,
 so a test can move the tree underneath a published figure and watch the stage
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from septacore.figures import (
     READINGS,
     REGENERATE_COMMAND,
     Figures,
+    HistoryUnavailable,
     ProducerError,
     ReadingsError,
     main,
@@ -51,6 +53,39 @@ def skeleton(tmp_path: Path) -> Path:
 @pytest.fixture()
 def figures() -> Figures:
     return Figures(root=REPO_ROOT)
+
+
+def _git(cwd: Path, *args: str) -> str:
+    """Run git in `cwd`, failing the test loudly rather than silently."""
+    done = subprocess.run(
+        ("git", *args), cwd=cwd, capture_output=True, text=True, check=True
+    )
+    return done.stdout
+
+
+@pytest.fixture()
+def committed(skeleton: Path) -> Path:
+    """A skeleton whose readings ledger has a committed past to compare against.
+
+    FG-13 needs a prior state. The spec chose Git history over an in-file hash
+    chain, so the fixture is a real repository rather than a stub -- a mechanism
+    tested against a fake of its own evidence store proves nothing about it.
+    """
+    _git(skeleton, "init", "-q", "-b", "main")
+    _git(skeleton, "config", "user.email", "gate@septacore.invalid")
+    _git(skeleton, "config", "user.name", "the gate")
+    _git(skeleton, "config", "commit.gpgsign", "false")
+    _git(skeleton, "add", "-A")
+    _git(skeleton, "commit", "-q", "-m", "the readings as they were recorded")
+    return skeleton
+
+
+def _rows(ledger: Path) -> list[str]:
+    return [
+        line
+        for line in ledger.read_text(encoding="utf-8").splitlines()
+        if line.startswith("{")
+    ]
 
 
 class TestTheManifest:
@@ -98,14 +133,19 @@ class TestFreshnessGate:
         assert main(["--check", "--root", str(REPO_ROOT)]) == 0
 
     def test_fg3_a_figure_that_no_longer_matches_its_command_is_red(
-        self, skeleton: Path, capsys: pytest.CaptureFixture[str]
+        self, committed: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """THE contract. FIGURES.md is correct; the tree then moves underneath
         one published figure, and the stage must go RED naming the fix.
 
         This is failure 1 (README said 142 while the gate printed 148) in the
         smallest form that reproduces it.
+
+        It asserts a GREEN gate, so it takes `committed` rather than `skeleton`:
+        since FG-13 a ledger with no readable past is amber, and this test is
+        about FG-3. The assertions are unchanged.
         """
+        skeleton = committed
         assert main(["--check", "--root", str(skeleton)]) == 0
 
         agents = skeleton / "AGENTS.md"
@@ -125,7 +165,10 @@ class TestFreshnessGate:
         (skeleton / FIGURES_MD).unlink()
         assert Figures(root=skeleton).is_stale()
 
-    def test_fg3_write_makes_it_green_again(self, skeleton: Path) -> None:
+    def test_fg3_write_makes_it_green_again(self, committed: Path) -> None:
+        """`committed` for the same reason: it asserts GREEN, and FG-13 is
+        amber on a tree whose ledger has no readable past."""
+        skeleton = committed
         agents = skeleton / "AGENTS.md"
         agents.write_text(
             agents.read_text(encoding="utf-8") + "\n## Article XI — Invented\n",
@@ -290,3 +333,185 @@ class TestItRefusesRatherThanInvents:
             Figures(root=skeleton).rows()
         assert main(["--check", "--root", str(skeleton)]) == 1
         assert "plateau" in capsys.readouterr().out
+
+
+class TestTheLedgerIsAppendOnly:
+    """FG-13. The rule was prose in two files, encoded nowhere, and this series
+    broke it twice with the gate GREEN throughout."""
+
+    def test_fg13_this_repository_has_lost_no_reading(self, figures: Figures) -> None:
+        assert figures.vanished_readings() == []
+
+    def test_fg13_a_row_deleted_after_it_was_committed_is_red(
+        self, committed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """`septacore/beads-total` and `septacore/beads-closed` were removed
+        from this file outright, and five requirements passed over the gap."""
+        ledger = committed / READINGS
+        text = ledger.read_text(encoding="utf-8")
+        victim = _rows(ledger)[-1]
+        ledger.write_text(text.replace(victim + "\n", ""), encoding="utf-8")
+        # Keep FG-3 satisfied so that FG-13 is unambiguously what fails.
+        Figures(root=committed).write()
+
+        gone = Figures(root=committed).vanished_readings()
+        assert len(gone) == 1, gone
+        assert json.loads(victim)["quantity"] in gone[0]
+
+        assert main(["--check", "--root", str(committed)]) == 1
+        assert "RED" in capsys.readouterr().out
+
+    def test_fg13_a_row_edited_in_place_is_red(
+        self, committed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The defect exactly: a rebase changed one recorded value and rewrote
+        its source. FG-6 saw no contradiction because nothing was added."""
+        ledger = committed / READINGS
+        original = _rows(ledger)[-1]
+        edited = json.dumps(dict(json.loads(original), value="edited to agree"))
+        ledger.write_text(
+            ledger.read_text(encoding="utf-8").replace(original, edited),
+            encoding="utf-8",
+        )
+        Figures(root=committed).write()
+
+        gone = Figures(root=committed).vanished_readings()
+        assert len(gone) == 1, gone
+        assert main(["--check", "--root", str(committed)]) == 1
+        assert "RED" in capsys.readouterr().out
+
+    def test_fg13_appending_a_row_is_green(self, committed: Path) -> None:
+        """The file must still be writable in the one direction it allows."""
+        row = {
+            "subject": "council", "quantity": "gate-overhead", "value": 512,
+            "unit": "ms", "date": "2026-08-15", "source": "a later run, appended",
+        }
+        with (committed / READINGS).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+        Figures(root=committed).write()
+
+        assert Figures(root=committed).vanished_readings() == []
+        assert main(["--check", "--root", str(committed)]) == 0
+
+    def test_fg13_a_ledger_with_no_history_could_not_measure(
+        self, skeleton: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Defeat mode 3. A stage that cannot see the evidence has not found
+        the evidence sound, so it reports amber and never GREEN (GT-6)."""
+        with pytest.raises(HistoryUnavailable):
+            Figures(root=skeleton).vanished_readings()
+        assert main(["--check", "--root", str(skeleton)]) == 2
+        assert "could not measure" in capsys.readouterr().out.lower()
+
+    def test_fg13_a_shallow_clone_could_not_measure(
+        self, committed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Defeat mode 2, and the reason CI sets `fetch-depth: 0`. With only
+        HEAD fetched the check compares the file to itself, which is a zero
+        denominator wearing a GREEN."""
+        head = _git(committed, "rev-parse", "HEAD").strip()
+        (committed / ".git" / "shallow").write_text(head + "\n", encoding="utf-8")
+
+        with pytest.raises(HistoryUnavailable, match="shallow"):
+            Figures(root=committed).vanished_readings()
+        assert main(["--check", "--root", str(committed)]) == 2
+        assert "could not measure" in capsys.readouterr().out.lower()
+
+    def test_fg13_could_not_measure_never_masks_a_red(
+        self, skeleton: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Amber must not be reachable while a blocking check is failing, or
+        deleting the repository becomes a way to hide a stale manifest."""
+        agents = skeleton / "AGENTS.md"
+        agents.write_text(
+            agents.read_text(encoding="utf-8") + "\n## Article XI — Invented\n",
+            encoding="utf-8",
+        )
+        assert main(["--check", "--root", str(skeleton)]) == 1
+        assert REGENERATE_COMMAND in capsys.readouterr().out
+
+
+class TestSupersession:
+    """FG-14. Nothing is deleted, so a row is retired by a later row that says
+    which rows it retires and why."""
+
+    def test_fg14_a_citation_matching_several_live_rows_is_red(
+        self, skeleton: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """`council` carries three overhead readings taken on one day and
+        ADR-0009 names which run each came from. Citing the day alone promises
+        one value and delivers three -- failure 3, in a new place."""
+        (skeleton / "specs" / "0099-invented.md").write_text(
+            "# SPEC-0099\n\nOverhead was [reading: council/gate-overhead@2026-08-13].\n",
+            encoding="utf-8",
+        )
+        dangling = Figures(root=skeleton).dangling_citations()
+        assert any("council/gate-overhead@2026-08-13" in d for d in dangling), dangling
+        assert main(["--check", "--root", str(skeleton)]) == 1
+        assert "0099-invented.md" in capsys.readouterr().out
+
+    def test_fg14_a_superseding_row_makes_that_citation_resolve(
+        self, committed: Path
+    ) -> None:
+        """`committed`, not `skeleton`: this asserts a GREEN gate, and a tree
+        with no history is amber under FG-13 however sound its citations are."""
+        skeleton = committed
+        (skeleton / "specs" / "0099-invented.md").write_text(
+            "# SPEC-0099\n\nOverhead was [reading: council/gate-overhead@2026-08-13].\n",
+            encoding="utf-8",
+        )
+        row = {
+            "subject": "council", "quantity": "gate-overhead", "value": 211,
+            "unit": "ms", "date": "2026-08-13",
+            "source": "ADR-0009 re-verification, re-recorded with its run named",
+            "supersedes": {
+                "date": "2026-08-13",
+                "why": "three runs of one day were cited as though they were one",
+            },
+        }
+        with (skeleton / READINGS).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+        Figures(root=skeleton).write()
+
+        assert Figures(root=skeleton).dangling_citations() == []
+        assert main(["--check", "--root", str(skeleton)]) == 0
+
+    def test_fg14_multiplicity_nothing_cites_is_legal(self, figures: Figures) -> None:
+        """The ledger keys identity on the source deliberately, so that three
+        runs of one day can coexist. Only a citation of them is a claim."""
+        days = [r for r in figures.readings() if r.identity[:2] == ("council", "gate-overhead")]
+        assert len(days) >= 3
+        assert figures.dangling_citations() == []
+
+    def test_fg14_a_superseded_row_is_still_rendered(self, figures: Figures) -> None:
+        """Withdrawal is an append, not a deletion: the retired row stays
+        visible and FG-8 still counts it."""
+        superseded = figures.superseded_readings()
+        assert superseded, "this repository records no supersession"
+        rendered = figures.render()
+        for reading in superseded:
+            assert str(reading.value) in rendered
+
+    def test_fg14_a_supersession_with_no_reason_is_red(self, skeleton: Path) -> None:
+        """A withdrawal that states no reason is the deletion FG-13 forbids,
+        wearing a field."""
+        row = {
+            "subject": "council", "quantity": "gate-overhead", "value": 211,
+            "unit": "ms", "date": "2026-08-13", "source": "a re-recording",
+            "supersedes": {"date": "2026-08-13"},
+        }
+        (skeleton / READINGS).open("a", encoding="utf-8").write(json.dumps(row) + "\n")
+        with pytest.raises(ReadingsError, match="why"):
+            Figures(root=skeleton).readings()
+
+    def test_fg14_a_supersession_with_no_date_is_red(self, skeleton: Path) -> None:
+        """Naming the date stops a supersession silently swallowing a reading
+        of the same quantity taken on another day and appended later."""
+        row = {
+            "subject": "council", "quantity": "gate-overhead", "value": 211,
+            "unit": "ms", "date": "2026-08-13", "source": "a re-recording",
+            "supersedes": {"why": "no date named"},
+        }
+        (skeleton / READINGS).open("a", encoding="utf-8").write(json.dumps(row) + "\n")
+        with pytest.raises(ReadingsError, match="date"):
+            Figures(root=skeleton).readings()

@@ -27,7 +27,15 @@ jobs:
       matrix:
         python-version: ["3.10", "3.13"]
     steps:
+      # SPEC-0015 FG-13 compares specs/readings.jsonl against its own committed
+      # history, so it needs that history. actions/checkout defaults to
+      # fetch-depth: 1, under which the only visible state of the ledger is HEAD
+      # and the check would compare the file to itself. It reports could-not-
+      # measure rather than GREEN in that case, so forgetting this line turns
+      # the gate amber and never silently green.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
