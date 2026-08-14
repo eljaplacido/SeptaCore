@@ -15,9 +15,10 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional, Union
+from typing import Any, Literal, Optional, Union
 
 import pytest
 
@@ -31,6 +32,7 @@ from septacore.strategies import (
     PiStrategy,
     RunnerResult,
     decode_payload,
+    describe_type,
     extract_assistant_text,
     resolve_executable,
 )
@@ -72,6 +74,44 @@ class Outer:
 
     inner: Inner
 
+
+
+class Color(Enum):
+    """An enum leaf: the members are the contract, the class name is not."""
+
+    RED = "red"
+    BLUE = "blue"
+
+
+@dataclass(frozen=True)
+class Node:
+    """Self-referential: rendering this must terminate."""
+
+    label: str
+    # The forward reference is the fixture: at class-creation time `Node`
+    # does not exist yet, which is what makes the annotation self-referential.
+    child: "Node | None" = None  # noqa: UP037
+
+
+# PS-19: one annotation per parameterised form the renderer must not flatten.
+# The exhaustive corpus that binds the renderer to the decoder is PS-20's, and
+# lands with it; this list only asserts that no parameter is dropped.
+RENDERINGS: tuple[tuple[Any, str], ...] = (
+    (str, "str"),
+    (type(None), "null"),
+    (tuple[str, ...], "tuple[str, ...]"),
+    (list[int], "list[int]"),
+    (dict[str, int], "dict[str, int]"),
+    (set[str], "set[str]"),
+    (frozenset[int], "frozenset[int]"),
+    (Sequence[str], "Sequence[str]"),
+    (tuple[str, int], "tuple[str, int]"),
+    (Optional[str], "str | null"),  # noqa: UP045
+    (str | None, "str | null"),
+    (Union[int, str], "int | str"),  # noqa: UP007
+    (Literal["a", 1], "'a' | 1"),
+    (Color, "'red' | 'blue'"),
+)
 
 
 def stream(*events: dict) -> str:
@@ -421,6 +461,52 @@ class TestLeafTypeValidation:
         payload = json.dumps(dict(PLAN_JSON, steps=5))
         with pytest.raises(PiDecodeError, match=r"steps: expected an array of str, got int"):
             decode_payload(payload, TaskPlan)
+
+
+class TestRenderedContract:
+    """PS-19/PS-21: the rendered contract is the model's only channel.
+
+    Pi runs under `--no-tools` (PS-2), so the agent cannot open the module and
+    read the annotation. Whatever the renderer drops, the model never sees --
+    and the decoder enforces it regardless.
+    """
+
+    def test_ps19_the_production_contract_states_the_element_type(self) -> None:
+        """The measured defect: 28 of 28 violating runs violated this clause.
+
+        Every preserved plan emitted `steps` as a JSON array, which is all the
+        prompt asked for. Zero violated a constraint the prompt did state.
+        """
+        rendered = describe_type(TaskPlan)
+        assert "- `steps`: tuple[str, ...]" in rendered
+        assert "- `open_questions`: tuple[str, ...]" in rendered
+        assert "- `steps`: tuple\n" not in rendered, "bare origin, element type dropped"
+
+    def test_ps19_every_type_parameter_reaches_the_model(self) -> None:
+        for annotation, rendered in RENDERINGS:
+            assert describe_type(annotation) == (
+                f"Return a JSON value of type `{rendered}`."
+            ), f"{annotation!r} is rendered without its parameters"
+
+    def test_ps19_optional_and_pep604_are_one_type_and_render_alike(self) -> None:
+        """`Optional[X]` and `X | None` differ only in spelling.
+
+        They rendered differently -- `Optional` survived only as a bare word
+        while the PEP 604 form rendered correctly by accident, because
+        `types.UnionType` has no `__name__` -- so the contract depended on
+        which spelling the annotation's author happened to choose.
+        """
+        legacy, modern = Optional[Inner], Inner | None  # noqa: UP045
+        assert describe_type(legacy) == describe_type(modern)
+        optional_str = Optional[str]  # noqa: UP045
+        assert "null" in describe_type(optional_str), "JSON's word, not Python's"
+        assert "NoneType" not in describe_type(optional_str)
+
+    def test_ps21_a_self_referential_contract_terminates(self) -> None:
+        """A recursive expansion would not return at all; this bounds it."""
+        rendered = describe_type(Node)
+        assert "- `child`: Node | null" in rendered, "rendered by name"
+        assert rendered.count("with fields:") == 1, "expanded at most once"
 
 
 class TestUndecodableEvidence:

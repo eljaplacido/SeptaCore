@@ -130,6 +130,26 @@ mutating a prompt that must derive solely from docstrings.
   exist — a `stopReason` of `length`, meaning the provider truncated the
   response — shall be preserved under PS-17 rather than reported as a
   malformed model response.
+- **PS-19 (Ubiquitous):** The rendered output contract shall state every type
+  parameter of a parameterised annotation. `tuple[str, ...]` shall render as
+  `tuple[str, ...]` and never as bare `tuple`; `list[X]`, `dict[K, V]`,
+  `set[X]` and `Sequence[X]` shall name their parameters; a union shall name
+  its operands, with `None` rendered as JSON's `null` rather than Python's
+  `NoneType`; a `Literal` shall render the values it admits and an `Enum`
+  subclass the values of its members. `Optional[X]` and `X | None` are the
+  same annotation and shall render identically.
+
+  The return annotation **is** the output contract (Article II rule 3), and
+  the rendered contract is the only channel by which it reaches the model —
+  PS-2's `--no-tools` forecloses reading the source. An annotation rendered
+  without its parameters asks the model for a strictly weaker contract than
+  the decoder enforces, and every resulting rejection is charged to the model
+  for an omission of ours.
+- **PS-21 (State-driven):** While a rendered annotation references a
+  dataclass, the contract shall render it by name, and shall expand any one
+  dataclass's field list at most once per rendered contract. A self-referential
+  or mutually-referential annotation shall terminate rather than render without
+  bound.
 - **PS-22 (Unwanted):** If the assistant text does not carry exactly one
   fenced block satisfying the declared contract, then the strategy shall
   refuse the reply rather than mine the text for the first block that parses.
@@ -226,6 +246,51 @@ refusal remains *undecodable*, but it stops being *unobservable*. The complete
 text is preserved instead of a 200-character repr embedded in a message
 string, and the stop reason distinguishes a provider truncation from a model
 that chose to say something else.
+
+### PS-19 / PS-21 provenance
+
+Measured, and recounted independently for these requirements rather than taken
+from the report that raised them.
+
+`_type_name` returned `getattr(annotation, "__name__", None)` before it could
+reach its `str()` fallback. Every parameterised generic in Python carries a
+`__name__` equal to its bare origin, so the first branch always won and the
+parameters were discarded before rendering. The contract Pi actually received
+for `TaskPlan` was 158 characters and read `- steps: tuple` /
+`- open_questions: tuple`. The element type was never stated. `Optional[X]`
+rendered as the bare word `Optional` with no operand at all, while the same
+type spelled `X | None` rendered correctly — by accident, because
+`types.UnionType` has no `__name__`.
+
+Every `plan.json` preserved under agentlab's workdirs was re-walked on
+2026-08-13 and every violation classified by kind:
+
+| screen | plans | unparseable | typed.json | violating runs | container | element | scalar |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 26-septacore-smoke | 1 | 0 | 1 | 1 | 0 | 1 | 0 |
+| 27-septacore-model-screen | 38 | 1 | 37 | 13 | 0 | 18 | 0 |
+| 28-septacore-model-screen-pinned | 38 | 1 | 37 | 14 | 0 | 21 | 0 |
+
+**Container-type violations: 0 of 75. Scalar-field violations: 0 of 75.
+Element-type violations: 28 of 28 violating runs** (40 field-level violations,
+since a run may violate both sequence fields). Every model, in every run, was
+handed a JSON array where an array was asked for, and violated only the
+constraint that was never rendered. Not one violation is of a stated
+constraint.
+
+The upper bound on prompt-defect attribution is therefore 100% and is
+established. **The lower bound is unmeasured and is not asserted here.** A
+model shown `tuple[str, ...]` might still emit objects, and nothing in the
+preserved artifacts can say so; only a counterfactual — same models, same
+fixture, corrected renderer — settles the causal share. Until that runs, the
+honest report of the residual model-error share is *unknown*, not *zero*.
+
+**A fix to PS-19 alone re-points the defect rather than removing it, and that
+is stated here rather than discovered later.** Rendering the parameters
+honestly means the model is now shown constraints the decoder may not enforce
+in the same places, in both directions. Binding the renderer and the decoder to
+one walk over one annotation set is a separate requirement, sequenced next, and
+until it lands this file makes no claim that the two agree.
 
 ### PS-22 provenance
 
