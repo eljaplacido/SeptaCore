@@ -22,15 +22,30 @@ septacore check              # the gate
 
 | | |
 | :--- | :--- |
-| Maturity | **Plateau reached** — all 12 criteria of [ADR-0009](specs/adr/0009-the-plateau.md) hold |
-| Size | 3,108 LOC source · 4,121 LOC tests · **307 tests** · 0 runtime dependencies |
-| Specification | 13 specs · **142 EARS requirements, every one bound to a test** · 10 constitutional articles · 9 ADRs |
-| Gate | 6 built-in steps or a project's own · **4-value exit contract** · identical locally and in CI |
-| Assertion strength | **16 of 16 mutants killed** over the honesty rules; 17 rules have no mutant yet |
-| Ledger | 124 beads — 74 closed, 50 open, **no p0 outstanding** |
-| Delivery | 44 squash-merged PRs, protected `master`, all green |
-| Proven on | `archetypeagents/council` (11 of 11 steps) and `climatenews` (2 of 2) — both GREEN, each wrapping its own gate |
+| Maturity | **Plateau reached** — all [figure: plateau.holding](FIGURES.md) of ADR-0009's [figure: plateau.criteria](FIGURES.md) criteria hold |
+| Size | Zero runtime dependencies (`dependencies = []` in `pyproject.toml`); Python ≥ 3.10. [figure: src.lines](FIGURES.md) source lines against [figure: tests.lines](FIGURES.md) test lines |
+| Specification | [figure: articles](FIGURES.md) constitutional articles · [figure: adrs](FIGURES.md) ADRs · [figure: traceability.verified](FIGURES.md) of [figure: traceability.declared](FIGURES.md) EARS requirements claimed by an executing test, or the gate goes RED |
+| Gate | [figure: gate.builtin_steps](FIGURES.md) built-in steps or a project's own · **[figure: gate.exit_codes](FIGURES.md)-value exit contract** · identical locally and in CI |
+| Assertion strength | **Every mutant in the catalog dies** — [figure: mutation.mutants](FIGURES.md) mutants against [figure: mutation.honesty_rules](FIGURES.md) honesty rules, of which [figure: mutation.rules_without_mutant](FIGURES.md) carry no mutant at all. The score itself is what `python -m septacore.mutation` prints |
+| Ledger | Git-bound JSONL. Totals, open priorities and whether a p0 is outstanding are what `python -m septacore.beads list` prints |
+| Delivery | Squash-merged PRs only, protected `master`, all green |
+| Proven on | `archetypeagents/council` ([reading: council/steps-run@2026-08-13](FIGURES.md) of 11 steps) and `climatenews` ([reading: climatenews/steps-run@2026-08-13](FIGURES.md) of 2) — both GREEN, each wrapping its own gate |
 | Benchmarks | **None yet.** No performance claim here is benchmark-backed — see [§10](#10-how-this-could-be-proven-wrong) |
+
+**Every figure above is a citation, and the gate checks it** (SPEC-0015). A
+`figure:` link names a key in [`FIGURES.md`](FIGURES.md), which is regenerated
+from live producers and byte-compared on every gate run, exactly as `llms.txt`
+already was; a `reading:` link names a dated row in
+[`specs/readings.jsonl`](specs/readings.jsonl), for measurements that **cannot**
+be regenerated from this checkout — every millisecond and every tree size taken
+on another repository. A citation of a key or a reading that does not exist
+takes the gate RED.
+
+Nothing in the gate rewrites prose, and this page still states no number of its
+own. What changed is that it no longer restates one either. Four consecutive
+revisions of this repository's documents each corrected a stale figure and
+shipped a new one; none of the seven was an arithmetic error, and every one was
+a number published with no live link to whatever produced it.
 
 ---
 
@@ -155,19 +170,35 @@ as a requirement and a test — never as a patch alone.
 
 ## 4. What is built
 
-| Subsystem | Module | Spec | Reqs |
-| :--- | :--- | :--- | :--- |
-| Work ledger | `beads.py` | [SPEC-0001](specs/0001-beads-ledger.md), [SPEC-0004](specs/0004-beads-cli.md) | 17 |
-| Core memory | `memory.py` | [SPEC-0002](specs/0002-core-memory.md) | 7 |
-| Inference seam | `strategies.py` | [SPEC-0003](specs/0003-pi-strategy.md), [SPEC-0005](specs/0005-model-configuration.md) | 21 |
-| Repository map | `repomap.py` | [SPEC-0006](specs/0006-repository-map.md) | 10 |
-| Traceability | `traceability.py` | [SPEC-0007](specs/0007-spec-test-traceability.md) | 9 |
-| **Mutation gate** | `mutation.py` | [SPEC-0008](specs/0008-mutation-gate.md) | 8 |
-| Agent kernel | `agents/base.py` | [SPEC-0009](specs/0009-nooa-kernel.md) | 11 |
-| Gate contract, skills | `skills.py`, `scripts/check.py` | [SPEC-0010](specs/0010-verification-gate.md) | 7 |
-| Portability | `repo.py`, `cli.py` | [SPEC-0011](specs/0011-portable-operation.md) | 14 |
-| **The gate** | `gate.py` | [SPEC-0012](specs/0012-declared-gate.md) | 24 |
-| **Adoption** | `adopt.py` | [SPEC-0013](specs/0013-adoption.md) | 14 |
+| Subsystem | Module | Spec |
+| :--- | :--- | :--- |
+| Work ledger | `beads.py` | [SPEC-0001](specs/0001-beads-ledger.md), [SPEC-0004](specs/0004-beads-cli.md) |
+| Core memory | `memory.py` | [SPEC-0002](specs/0002-core-memory.md) |
+| Inference seam | `strategies.py` | [SPEC-0003](specs/0003-pi-strategy.md), [SPEC-0005](specs/0005-model-configuration.md) |
+| Repository map | `repomap.py` | [SPEC-0006](specs/0006-repository-map.md) |
+| Traceability | `traceability.py` | [SPEC-0007](specs/0007-spec-test-traceability.md) |
+| **Mutation gate** | `mutation.py` | [SPEC-0008](specs/0008-mutation-gate.md) |
+| Agent kernel | `agents/base.py` | [SPEC-0009](specs/0009-nooa-kernel.md) |
+| Gate contract, skills | `skills.py`, `scripts/check.py` | [SPEC-0010](specs/0010-verification-gate.md) |
+| Portability | `repo.py`, `cli.py` | [SPEC-0011](specs/0011-portable-operation.md) |
+| **The gate** | `gate.py` | [SPEC-0012](specs/0012-declared-gate.md) |
+| **Adoption** | `adopt.py` | [SPEC-0013](specs/0013-adoption.md) |
+
+**This table had a `Reqs` column and it has been deleted.** It was maintained by
+hand; one revision of this line warranted that it was *regenerated* from
+`python -m septacore.traceability`, which was false and is worse than no claim at
+all, because it converts a check the reader could run into trust. The replacement
+for a hand-maintained column is not a better hand-maintained column — it is the
+command, so run it yourself:
+
+```powershell
+python -m septacore.traceability   # the total, and every requirement with no test
+python -c "from collections import Counter; from pathlib import Path; from septacore.traceability import Traceability; print(sorted(Counter(p.name for p in Traceability(root=Path('.').resolve()).requirements().values()).items()))"
+```
+
+The first is a gate stage and reports *verified over declared*. The second is the
+per-spec split of the declared side only, and **no stage computes it** — it is a
+one-liner over the same parser, offered so that nothing here has to be trusted.
 
 ### 4.1 The gate — a contract, not a script
 
@@ -225,7 +256,8 @@ untouched. `init --with-ledger` bootstraps one into a foreign project.
 
 `llms.txt` is a deterministic scan — every module with its docstring summary,
 every spec and ADR by id and title, the exact gate and ledger commands. Capped
-at 4,000 characters, tracked in Git, and **regenerated and compared by the
+at [figure: repomap.cap](FIGURES.md) characters, tracked in Git, and
+**regenerated and compared by the
 gate**, so it cannot drift from the tree it describes. A generated map allowed
 to go stale is worse than none, because it misleads with authority; a map that
 was never true is worse still, which is why it now refuses on a repository it
@@ -246,11 +278,41 @@ The cap stops context rot; the floor is the more interesting half and came from
 a measurement — the gate once printed `GREEN - manifests within caps` in a
 directory with no manifests at all.
 
-**The per-call budget**, recomputed at `a52890d`: 417 chars of agent identity +
-4,891 of core memory + 2,950 of repository map = **8,258 fixed**, against 1,057
-of actual task. At an 87% fixed share the lever is not compressing what is
-injected — it is not injecting what is not needed. That work is gated behind
-the run record, so the saving can be shown rather than assumed.
+**The per-call budget is a variable, and every character count this page used to
+publish for it has been deleted.** Pi receives two strings: a system prompt of
+agent identity + core memory + repository map, and a payload of agent state +
+task instruction. Neither is a constant. The system prompt moves whenever
+`MEMORY.md`, `USER.md` or `llms.txt` changes — the map alone is allowed to grow
+to `repomap.MAX_CHARS`, [figure: repomap.cap](FIGURES.md) — and the payload moves
+with the *repository path*, because the agent-state block serializes
+`TriageAgent.repo_root`. Its invariant is `K + len(json.dumps(str(repo_root)))
+- 2` chars, so the same call renders differently from `C:\x` than from a
+60-character worktree. A number that changes with where you stand is not a
+measurement — and `K` is not a constant of the harness either. It is a constant
+of *one method against one bead*: for `TriageAgent.plan_task` on `septa-32` it
+was [reading: septacore/payload-constant@2026-08-14](FIGURES.md), and it moves
+when the bead's text does. The whole system prompt, by contrast, has a real
+structural ceiling — [figure: system_prompt.ceiling](FIGURES.md) chars, which is
+the agent identity plus [figure: core_memory.ceiling](FIGURES.md) of core memory
+plus the map cap, and which the gate now recomputes rather than trusting.
+
+This quantity was once published in **five places at once and only one of them
+was right** — and the one that was right stayed right by being recomputed by
+hand, which is not a mechanism. `ARCHITECTURE.md` records that failure in full,
+with each wrong figure pinned to the commit at which it was already stale. So no
+figure is restated here. Render both strings yourself: the snippet is in
+[ADR-0007 §3](specs/adr/0007-antifragility-security-and-context.md), it invokes
+no model, and it prints both lengths for the call it names.
+
+What survives the drift is the *shape*, which is what the design argument
+actually rests on: the overwhelming majority of every call is byte-identical to
+the last one, and the part that genuinely varies is the serialized work item.
+ADR-0007 §3 states the four denominators that can be asked of that ratio, and
+they are four different questions rather than one number with four answers.
+
+At any ratio of that shape the lever is not compressing what is injected — it is
+not injecting what is not needed. That work is gated behind the run record, so
+the saving can be shown rather than assumed.
 
 ### 4.5 The execution kernel — typed agents
 
@@ -283,7 +345,7 @@ one where `always report zero overhead` satisfied *every* assertion written for
 it. That was a defect caught by eye an hour earlier and fixed; the test written
 for the fix did not bind it. All three are bound now: **16 of 16 killed.**
 
-The run also names the **17 honesty requirements no mutant attacks yet**,
+The run also names the **18 honesty requirements no mutant attacks yet**,
 because a score over a catalog that omits half the rules is a zero denominator
 wearing a percentage. And a mutant that is *equivalent* on the running platform
 — PATHEXT shims on POSIX, case-insensitivity on a case-sensitive filesystem —
@@ -316,7 +378,7 @@ flowchart TB
 
 | Plane | Status | What exists / what unblocks it |
 | :--- | :--- | :--- |
-| **1 Specification** (back half) | **Built** | 10 articles, 13 specs, 142 requirements, 9 ADRs, dependency-aware ledger, traceability enforced |
+| **1 Specification** (back half) | **Built** | 10 constitutional articles, 9 ADRs, one EARS spec per subsystem, dependency-aware ledger, traceability enforced by the gate |
 | **1 Specification** (front half) | Next | Intake and the intent→waves compiler (`septa-57`, `septa-60`) |
 | **2 Execution** | Partial | Typed kernel, 1 agent class, 1 inference seam, 3 gated skills. No *implementing* agent; structured output validates shape but not scalars |
 | **3 Memory L1** | **Built** | Capped *and* floored; map regenerated and compared |
@@ -349,7 +411,20 @@ argued:
 | Verdict | GREEN, exit 0 | GREEN, exit 0 |
 | Its own gate | 11 `uv run` steps from its Taskfile | `scripts/verify.sh` + `npm run typecheck`, wrapped |
 | Interpreter | the project's own `.venv` | the project's own `venv` |
-| Step time · harness overhead | 9.9 s · 166 ms | 149.8 s · 461 ms |
+
+**The step times and harness overheads for these two runs are deliberately not
+in that table.** Neither can be regenerated from this repository. `council`
+carries [figure: council.gate-overhead.readings](FIGURES.md) recorded overhead
+readings and `climatenews` carries
+[figure: climatenews.gate-overhead.readings](FIGURES.md), and they moved in
+*opposite* directions between the two projects. Publishing any one of them alone
+misstates the record and publishing all of them invites the reader to average
+them. The last revision of this page said each project had been "measured twice"
+while [ADR-0009](specs/adr/0009-the-plateau.md) printed three readings for
+`council` in the same changeset — which is why that count is now produced from
+the ledger rather than counted by hand. Every reading is held with its date, its
+quantity and its source in [`specs/readings.jsonl`](specs/readings.jsonl) and in
+the ADR; this page cites them and states no millisecond of its own.
 
 Neither project was made to fabricate an artifact. Each got one file and kept
 its own gate.
@@ -515,9 +590,15 @@ project designs against: reasoning about the harness from inside the harness.
 - Articles I, VI and VIII are enforced by discipline, not mechanism.
 - Required approvals are **0** — GitHub forbids self-approval and this is a solo
   project, so a PR is compulsory and green but not independently reviewed.
-- **17 honesty requirements have no mutant yet**, so their tests are unproven in
-  the way the other 16 are proven.
-- 50 items open, 18 of them priority 1. No p0 outstanding.
+- **[figure: mutation.rules_without_mutant](FIGURES.md) honesty requirements have
+  no mutant yet**, so their tests are unproven in the way the attacked ones are
+  proven (`python -m septacore.mutation` names them). The whole of SPEC-0015's
+  FG-1…FG-12 is in that bucket: the figures sensor is a new honesty stage and
+  the mutation catalog does not reach it yet (`septa-144`).
+- **The open work — and whether a p0 is outstanding — is not published here.**
+  It moves every session, and a stale "no p0 outstanding" is exactly the kind of
+  reassurance this page must not offer. `python -m septacore.beads list` prints
+  the ledger and `septacore ready` prints what is startable.
 
 ## Documentation
 
