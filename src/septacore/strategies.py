@@ -35,7 +35,21 @@ REQUIRED_FLAGS: tuple[str, ...] = (
     "--no-skills",
 )
 
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+# PS-22: fences are markdown, so they are detected the way markdown defines
+# them -- a delimiter opens a line. One regular expression over the whole reply
+# counted three backticks inside a JSON *string value* as a delimiter and
+# refused a valid payload for quoting a code fence. JSON forbids a raw newline
+# inside a string, so no line of a payload can begin with one.
+_OPENING_FENCE = re.compile(r"^\s*`{3,}")
+_CLOSING_FENCE = re.compile(r"^\s*`{3,}\s*$")
+
+# PS-22: the two structural verdicts a rejected reply can carry. Neither is a
+# distinct exception type: PS-17 declined to make a refusal its own type, and
+# both are decided by counting delimiters and attempting a parse, never by
+# reading the words (PS-18).
+REFUSAL = "refusal"
+DECODE = "decode"
+
 
 
 # MC-1: subscription provider with reasoning models, usable unattended.
@@ -119,6 +133,15 @@ class PiDecodeError(RuntimeError):
     ``length`` means the provider truncated the response, so the payload was
     never the model's finished answer. Classifying anything finer would mean
     reading the prose, which PS-18 prohibits.
+
+    PS-22: ``classification`` is ``refusal`` when the reply carried no payload
+    at all, or carried one that failed the contract with prose around it, and
+    ``decode`` when the model answered and the answer was wrong. It is a
+    structural verdict — delimiters counted, a parse attempted — and never a
+    reading of the prose, which is why it is an attribute here rather than a
+    distinct exception type. ``refusal`` names a shape, not an intent: a
+    provider truncation reaches it exactly as a decline does, and
+    ``stop_reason`` remains the only thing that separates those two.
     """
 
     def __init__(
@@ -128,11 +151,13 @@ class PiDecodeError(RuntimeError):
         assistant_text: str = "",
         return_type: Any = None,
         stop_reason: str | None = None,
+        classification: str = DECODE,
     ) -> None:
         super().__init__(message)
         self.assistant_text = assistant_text
         self.return_type = return_type
         self.stop_reason = stop_reason
+        self.classification = classification
 
 
 @dataclass(frozen=True)
@@ -361,33 +386,113 @@ def extract_assistant_text(stdout: str) -> str:
     return extract_assistant_message(stdout).text
 
 
+@dataclass(frozen=True)
+class FencedReply:
+    """PS-22: a reply's structure, counted rather than read.
+
+    ``prose`` is every line outside a fenced block, delimiters excluded. Any
+    non-whitespace character in it is prose; the bound is deliberately zero
+    characters rather than a threshold, because a threshold would be a number
+    nothing here measures.
+    """
+
+    blocks: tuple[str, ...]
+    prose: str
+
+
+def scan_fences(text: str) -> FencedReply:
+    """PS-22: markdown fences, detected the way markdown defines them.
+
+    A delimiter opens a line: a closing one is backticks alone, an opening one
+    may carry an info string (```` ```json ````). The previous scan was one
+    regular expression over the whole reply, so three backticks inside a JSON
+    string value counted as a delimiter and a valid payload that quoted a code
+    fence was refused. JSON forbids a raw newline inside a string, so no line
+    of a payload can begin with a delimiter and this scan is exact for the one
+    thing it scans.
+    """
+    blocks: list[str] = []
+    body: list[str] = []
+    prose: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if inside:
+            if _CLOSING_FENCE.match(line):
+                blocks.append("\n".join(body))
+                body, inside = [], False
+            else:
+                body.append(line)
+        elif _OPENING_FENCE.match(line):
+            inside = True
+        else:
+            prose.append(line)
+    if inside:
+        # An unclosed fence still declares a block; the reply was cut off.
+        blocks.append("\n".join(body))
+    return FencedReply(blocks=tuple(blocks), prose="\n".join(prose).strip())
+
+
 def decode_payload(text: str, return_type: Any, *, stop_reason: str | None = None) -> Any:
     """PS-8/PS-9: decode fenced-or-bare JSON into the declared type.
 
     PS-17: every failure path attaches the complete text. The message keeps its
     200-character prefix because a diagnostic nobody can read is its own
     defect; the exception keeps everything.
+
+    PS-22: the reply is classified by structure alone, on five branches. One
+    fenced block satisfying the contract is the answer whatever prose surrounds
+    it -- there is one block, so nothing is being chosen between and nothing is
+    being mined. Two or more is the ambiguity PS-18 forbids resolving by
+    reading prose, and taking the first resolves it silently. No block and no
+    parseable reply is a refusal; one failing block with prose around it is a
+    refusal that hedged and illustrated, carrying the validation cause; one
+    failing block alone is a model that answered wrongly.
+
+    The first implementation of PS-22 demanded that the fence BE the whole
+    reply, which also refused the ordinary courtesy sentence in front of a
+    compliant block -- closing a real hole with a hammer far larger than the
+    hole, and depressing live runs for a reason unrelated to correctness.
     """
 
-    def _fail(message: str) -> PiDecodeError:
+    def _fail(message: str, classification: str = DECODE) -> PiDecodeError:
         return PiDecodeError(
             message,
             assistant_text=text,
             return_type=return_type,
             stop_reason=stop_reason,
+            classification=classification,
         )
 
     expected = _type_name(return_type)
-    fenced = _FENCE.search(text)
-    candidate = fenced.group(1) if fenced else text.strip()
+    reply = scan_fences(text)
+    if len(reply.blocks) > 1:
+        raise _fail(
+            f"expected one JSON object matching {expected}; the "
+            f"reply carries {len(reply.blocks)} fenced blocks: {text[:200]!r}"
+        )
+    candidate = reply.blocks[0] if reply.blocks else text.strip()
     try:
         raw = json.loads(candidate)
     except json.JSONDecodeError as exc:
-        raise _fail(f"expected JSON matching {expected}, got: {text[:200]!r}") from exc
+        if not reply.blocks:
+            # Branch 3. A decline and a truncated object reach this the same
+            # way, which is the point: nothing here reads the difference.
+            raise _fail(
+                f"expected JSON matching {expected}; the reply carries no "
+                f"fenced block and is not JSON: {text[:200]!r}",
+                REFUSAL,
+            ) from exc
+        raise _fail(
+            f"expected JSON matching {expected}, got: {text[:200]!r}",
+            REFUSAL if reply.prose else DECODE,
+        ) from exc
     try:
         return _coerce(raw, return_type)
     except (TypeError, ValueError) as exc:
-        raise _fail(f"could not build {expected}: {exc}") from exc
+        raise _fail(
+            f"could not build {expected}: {exc}",
+            REFUSAL if reply.blocks and reply.prose else DECODE,
+        ) from exc
 
 
 def describe_type(return_type: Any) -> str:

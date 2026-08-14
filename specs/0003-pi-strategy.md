@@ -84,6 +84,69 @@ mutating a prompt that must derive solely from docstrings.
   missing, which is what Article X rule 3 requires of it — is reported through
   the same path as malformed JSON, and the strategy destroyed the only
   evidence that could tell the two apart.
+- **PS-18 (Ubiquitous):** The strategy shall classify a response only by
+  structure, never by its natural-language content. No refusal signal exists
+  anywhere in the transport: `StopReason` is exactly
+  `stop | length | toolUse | error | aborted`, `AssistantMessage` carries no
+  refusal field, and PS-2's `--no-tools` forecloses the tool-call channel, so
+  a refusal is byte-for-byte indistinguishable from a compliant answer at the
+  seam. A classifier reading prose would therefore have no ground truth to be
+  measured against and no way to fail visibly, which is why this is a
+  prohibition rather than a preference. The one structural signal that does
+  exist — a `stopReason` of `length`, meaning the provider truncated the
+  response — shall be preserved under PS-17 rather than reported as a
+  malformed model response.
+- **PS-22 (Unwanted):** If the assistant text does not carry exactly one
+  fenced block satisfying the declared contract, then the strategy shall
+  refuse the reply rather than mine the text for the first block that parses.
+  The reply is classified by structure alone (PS-18), on exactly these five
+  branches:
+
+  1. **Exactly one fenced block, and it satisfies the contract** — accepted,
+     whatever prose surrounds it. There is one block, so there is nothing to
+     choose between and nothing being mined.
+  2. **Two or more fenced blocks** — `PiDecodeError`. Which block is the answer
+     is precisely the ambiguity PS-18 forbids resolving by reading prose, and
+     taking the first resolves it silently.
+  3. **No fenced block, and the whole reply is not parseable JSON** — a
+     refusal: reported through the PS-17 mechanism with the complete text and
+     the terminating stop reason, and classified `refusal` rather than as a
+     malformed payload.
+  4. **Exactly one fenced block that fails the contract, with prose around
+     it** — a refusal that hedged and illustrated: classified `refusal`,
+     carrying the complete text and the underlying validation cause.
+  5. **Exactly one fenced block that fails the contract, with no prose around
+     it** — a decode failure, classified `decode`. The model answered; the
+     answer is wrong.
+
+  *Prose* is any non-whitespace character outside the fenced block. The bound
+  is deliberately zero characters rather than a threshold, because a threshold
+  would be a number nothing here measures, and because the two branches it
+  separates differ only in a diagnostic attribute — both preserve the whole
+  text and neither returns a value.
+
+  `refusal` is a **structural** name — *the reply carried no payload this
+  harness could use* — and never a claim about intent. PS-18 forecloses knowing
+  intent, and a provider truncation lands on branch 3 exactly as a decline
+  does. A `stop_reason` of `length` remains the only signal that separates
+  those two, it is carried alongside the classification under PS-17, and
+  nothing in this classification may be read as replacing it.
+
+  The classification is a typed attribute on the raised error and never a
+  distinct exception type. PS-17 declined to make a refusal its own type, for
+  a reason that still holds: doing that honestly means admitting a typed
+  decline into the rendered contract, which is a prompt mutation with an
+  external experiment pinned against it. Every branch above is decided by
+  counting delimiters and attempting a parse — never by reading the words.
+
+  **Fences shall be detected line-wise.** An opening delimiter is a line whose
+  first non-whitespace characters are three backticks; a closing delimiter is a
+  line of backticks alone. The first implementation scanned the whole reply
+  with one regular expression, so a valid payload whose *string values*
+  contained three backticks was counted as carrying a fenced block and
+  rejected. JSON cannot contain a raw newline inside a string, so no line of a
+  JSON payload can begin with a fence delimiter; the line-wise scan is exact
+  for the one thing being scanned.
 - **PS-23 (Ubiquitous):** The stop reason reported under PS-17 shall be the one
   carried by the **terminating** assistant message, not by the last message that
   happened to carry text. A provider truncation that empties or replaces the
@@ -129,6 +192,46 @@ refusal remains *undecodable*, but it stops being *unobservable*. The complete
 text is preserved instead of a 200-character repr embedded in a message
 string, and the stop reason distinguishes a provider truncation from a model
 that chose to say something else.
+
+### PS-22 provenance
+
+Found by adversarial review of the septa-69 implementation, before it reached a
+live run — so it carries no field measurement and is not dressed as one.
+
+`_FENCE.search` scans the whole reply, so a decline that *illustrates* its point
+with a fenced JSON block was decoded into a fully-typed `TaskPlan` and returned
+as the model's answer, with no error and no evidence retained. That is the
+precise inverse of the failure PS-17 was written for: there, a refusal was
+reported as malformed JSON; here, a refusal is reported as a plan.
+
+**The first fix over-rejected, and this records that rather than hiding it.**
+It closed the hole with "the fence must be the whole reply", which also
+rejected the ordinary case of a correct payload preceded by a courtesy
+sentence — the way models wrap JSON constantly. Three independent adversarial
+reviews returned that as a live-run hazard before it reached a live run: a
+harness that refuses `Sure! Here you go:` followed by one compliant block
+depresses live runs for a reason unrelated to correctness, and depresses them
+silently, since every such rejection looks like a model that failed.
+
+**How often either case happens is unmeasured**, in both directions — the
+preserved workdirs keep the decoded `plan.json`, not the raw assistant text, so
+neither frequency is recoverable from the artifacts that exist. The five
+branches are therefore chosen on structure rather than on frequency. Where a
+reply carries **one** block there is nothing to choose between, so accepting it
+is not mining; where it carries **two** there is, and PS-18 forbids choosing by
+prose, so it is refused. That line is drawn by counting, which is the only
+instrument this seam has.
+
+**The cost is stated plainly, because it is the original defect narrowed and
+not removed.** A decline whose illustrative block happens to satisfy the
+contract is accepted again under branch 1 — exactly the septa-69 case above,
+if the model illustrates with a *valid* `TaskPlan` rather than a sketch. What
+branch 4 buys is the far commoner shape, where the illustration is a sketch and
+fails the contract: that is now a classified refusal carrying the text and the
+validation cause, rather than either a mined answer or an anonymous decode
+error. Removing the residue entirely requires the typed decline PS-17 declined
+to add, and it is still declined here, for the same reason and with the same
+experiment pinned against it.
 
 ### PS-23 provenance
 
