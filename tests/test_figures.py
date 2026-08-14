@@ -1,6 +1,6 @@
 """Executable form of SPEC-0015 (specs/0015-published-figures.md).
 
-Each test names the EARS requirement it encodes (FG-1 .. FG-4, FG-10 .. FG-12).
+Each test names the EARS requirement it encodes (FG-1 .. FG-12).
 Bead: septa-143.
 
 The skeleton fixture copies the parts of this repository the producers read,
@@ -11,6 +11,7 @@ the test is forbidden to modify.
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -18,9 +19,11 @@ import pytest
 
 from septacore.figures import (
     FIGURES_MD,
+    READINGS,
     REGENERATE_COMMAND,
     Figures,
     ProducerError,
+    ReadingsError,
     main,
 )
 
@@ -131,6 +134,121 @@ class TestFreshnessGate:
         assert main(["--check", "--root", str(skeleton)]) == 1
         assert main(["--write", "--root", str(skeleton)]) == 0
         assert main(["--check", "--root", str(skeleton)]) == 0
+
+
+class TestReadingsAreNotFigures:
+    def test_fg5_the_ledger_holds_dated_readings_with_named_sources(
+        self, figures: Figures
+    ) -> None:
+        readings = figures.readings()
+        assert readings, f"{READINGS} records no readings"
+        for reading in readings:
+            assert reading.date and reading.source and reading.unit
+            assert reading.subject and reading.quantity
+
+    def test_fg5_no_reading_is_also_a_figure_key(self, figures: Figures) -> None:
+        """A quantity that cannot be recomputed must not be published as one
+        that can. That confusion is failures 2, 3, 4 and 5."""
+        keys = {figure.key for figure in figures.figures()}
+        for reading in figures.readings():
+            assert f"{reading.subject}.{reading.quantity}" not in keys
+
+    def test_fg6_two_values_for_one_reading_are_red(
+        self, skeleton: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Failure 3: climatenews overhead published as 461 ms and as 199 ms
+        inside one document, with nothing marking which run either came from."""
+        row = {
+            "subject": "climatenews", "quantity": "gate-overhead",
+            "value": 461, "unit": "ms", "date": "2026-08-13",
+            "source": "one run, cited once",
+        }
+        contradiction = dict(row, value=199)
+        ledger = skeleton / READINGS
+        with ledger.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+            handle.write(json.dumps(contradiction) + "\n")
+
+        with pytest.raises(ReadingsError, match="461"):
+            Figures(root=skeleton).readings()
+        assert main(["--check", "--root", str(skeleton)]) == 1
+        assert "199" in capsys.readouterr().out
+
+    def test_fg7_an_undated_reading_is_red(self, skeleton: Path) -> None:
+        """An undated reading is a present-tense claim, which is failure 4."""
+        row = {
+            "subject": "council", "quantity": "gate-overhead",
+            "value": 166, "unit": "ms", "source": "ADR-0009",
+        }
+        (skeleton / READINGS).open("a", encoding="utf-8").write(json.dumps(row) + "\n")
+        with pytest.raises(ReadingsError, match="date"):
+            Figures(root=skeleton).readings()
+
+    @pytest.mark.parametrize("missing", ["subject", "quantity", "value", "unit", "source"])
+    def test_fg7_a_reading_missing_any_field_is_red(
+        self, skeleton: Path, missing: str
+    ) -> None:
+        row = {
+            "subject": "council", "quantity": "gate-overhead", "value": 166,
+            "unit": "ms", "date": "2026-08-13", "source": "ADR-0009",
+        }
+        del row[missing]
+        (skeleton / READINGS).open("a", encoding="utf-8").write(json.dumps(row) + "\n")
+        with pytest.raises(ReadingsError, match=missing):
+            Figures(root=skeleton).readings()
+
+    def test_fg7_a_malformed_date_is_red(self, skeleton: Path) -> None:
+        row = {
+            "subject": "council", "quantity": "gate-overhead", "value": 166,
+            "unit": "ms", "date": "13 August", "source": "ADR-0009",
+        }
+        (skeleton / READINGS).open("a", encoding="utf-8").write(json.dumps(row) + "\n")
+        with pytest.raises(ReadingsError, match="YYYY-MM-DD"):
+            Figures(root=skeleton).readings()
+
+    def test_fg8_how_many_times_something_was_measured_is_itself_a_figure(
+        self, figures: Figures
+    ) -> None:
+        """Failure 7: the README said each foreign project had been measured
+        `twice` while ADR-0009 printed three readings for council. A count
+        spelled as an English word is still a figure."""
+        rows = {figure.key: value for figure, value in figures.rows()}
+        counts = {k: v for k, v in rows.items() if k.endswith(".readings")}
+        assert counts, "no reading-count figure is published"
+        for key, value in counts.items():
+            assert isinstance(value, int) and value >= 1, key
+        assert rows["council.gate-overhead.readings"] == 3
+
+
+class TestCitations:
+    def test_fg9_this_repository_cites_no_figure_it_does_not_define(
+        self, figures: Figures
+    ) -> None:
+        assert figures.dangling_citations() == []
+
+    def test_fg9_a_citation_of_an_undefined_key_is_red(
+        self, skeleton: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """specs/0014 cites an 87% share the README does not contain -- a
+        cross-reference to a figure that was deleted."""
+        (skeleton / "specs" / "0099-invented.md").write_text(
+            "# SPEC-0099: Invented\n\nThe gate reports [figure: no.such.key].\n",
+            encoding="utf-8",
+        )
+        dangling = Figures(root=skeleton).dangling_citations()
+        assert any("no.such.key" in d for d in dangling)
+        assert main(["--check", "--root", str(skeleton)]) == 1
+        assert "0099-invented.md" in capsys.readouterr().out
+
+    def test_fg9_a_citation_of_an_unrecorded_reading_is_red(
+        self, skeleton: Path
+    ) -> None:
+        (skeleton / "specs" / "0099-invented.md").write_text(
+            "# SPEC-0099: Invented\n\nSee [reading: council/gate-overhead@1999-01-01].\n",
+            encoding="utf-8",
+        )
+        dangling = Figures(root=skeleton).dangling_citations()
+        assert any("1999-01-01" in d for d in dangling)
 
 
 class TestItRefusesRatherThanInvents:
