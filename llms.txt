@@ -19,6 +19,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - `agents/triage` - Reference agent demonstrating the NOOA pattern end to end.
 - `beads` - Deterministic beads ledger over .beads/issues.jsonl (SPEC-0001).
 - `cli` - The `septacore` console entry point (SPEC-0011, PO-7..PO-10).
+- `figures` - Published figures with live producers (SPEC-0015).
 - `gate` - The declared gate (SPEC-0012).
 - `memory` - Bounded curated core memory (SPEC-0002, Plane 3 Level 1 tier).
 - `mutation` - The mutation gate (SPEC-0008).
@@ -43,6 +44,7 @@ first (Article I) and a spec plus bead behind it (Article III).
 - SPEC-0011 - Portable Operation
 - SPEC-0012 - The Declared Gate
 - SPEC-0013 - Adoption
+- SPEC-0015 - Published Figures Have Producers
 - ADR-0001 - Adopt a Level 0/1 Minimum Viable Harness on the Pi shell
 - ADR-0002 - Plane Activation Map Across Maturity Levels
 - ADR-0003 - Quality-Drift Detection and DevOps Posture

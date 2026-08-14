@@ -232,6 +232,11 @@ def builtin_steps(root: Path) -> list[Step]:
         Step("core memory caps", (py, "-m", "septacore.memory"), requires=("MEMORY.md",)),
         Step("repo map freshness", (py, "-m", "septacore.repomap", "--check"),
              requires=("llms.txt",)),
+        # FG-11: `requires` is the whole not-applicable contract here. A small
+        # governed project does not acquire this ceremony by being governed --
+        # with no FIGURES.md the step does not run and cannot be RED.
+        Step("published figures", (py, "-m", "septacore.figures", "--check"),
+             requires=("FIGURES.md",)),
         Step("spec traceability", (py, "-m", "septacore.traceability"), requires=("specs",)),
         Step("skill integrity", (py, "-m", "septacore.skills"), requires=(".pi/skills",)),
         Step("unit tests", (py, "-m", "pytest"), requires=("tests",)),
