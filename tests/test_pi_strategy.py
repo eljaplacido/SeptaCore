@@ -42,6 +42,14 @@ PLAN_JSON = {
 }
 
 
+# The measured live violation: a model emitted `steps` as a list of objects
+# with these keys, and the decoder built a TaskPlan out of it (PS-15 provenance).
+LIVE_MISTYPED_STEPS = [
+    {"name": "Implement test for negative rate", "action": "write", "from_wd": "."},
+    {"name": "Confirm red", "action": "run", "from_wd": "."},
+]
+
+
 def stream(*events: dict) -> str:
     return "\n".join(json.dumps(e) for e in events) + "\n"
 
@@ -250,6 +258,128 @@ class TestDecoding:
     def test_ps9_missing_required_field_rejected(self) -> None:
         with pytest.raises(PiDecodeError):
             decode_payload(json.dumps({"bead_id": "septa-9"}), TaskPlan)
+
+
+class TestUndecodableEvidence:
+    """PS-17/PS-23: a refusal stays undecodable, but stops being invisible.
+
+    The live case (septa-69): the model answered `I need to understand the
+    current implementation before I can...`, which terminates normally with
+    `stopReason` of `stop`, and the harness reported it identically to broken
+    JSON while discarding the text that showed the difference.
+    """
+
+    REFUSAL = (
+        "I need to understand the current implementation before I can produce a "
+        "plan. The bead references a decoder I cannot inspect, and the context "
+        "provided does not include its behaviour on malformed input. Let me read "
+        "the relevant files first, or provide the decoder's contract and I will "
+        "plan against it directly."
+    )
+
+    def test_ps17_decode_error_preserves_the_complete_assistant_text(self) -> None:
+        """The message truncates at 200 characters; the exception must not."""
+        assert len(self.REFUSAL) > 200, "fixture must exceed the truncation point"
+        with pytest.raises(PiDecodeError) as caught:
+            decode_payload(self.REFUSAL, TaskPlan)
+        assert caught.value.assistant_text == self.REFUSAL, "full text, not a prefix"
+
+    def test_ps17_decode_error_carries_the_declared_return_type(self) -> None:
+        with pytest.raises(PiDecodeError) as caught:
+            decode_payload(self.REFUSAL, TaskPlan)
+        assert caught.value.return_type is TaskPlan
+
+    def test_ps17_a_payload_that_parses_but_fails_the_contract_keeps_its_text(
+        self,
+    ) -> None:
+        """A rejection at construction travels the same path as a reply that
+        never parsed, and owes the same evidence.
+
+        The fixture is the live shape from septa-34: a model returned `steps`
+        as a list of objects. Nothing rejects that yet - the decoder validates
+        shape and not the annotation - so the rejection here is the missing
+        required field, and the evidence contract is what is under test.
+        """
+        payload = json.dumps(
+            {k: v for k, v in dict(PLAN_JSON, steps=LIVE_MISTYPED_STEPS).items()
+             if k != "rationale"}
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            decode_payload(payload, TaskPlan)
+        assert caught.value.assistant_text == payload
+
+    def test_ps17_complete_binds_the_terminating_stop_reason(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        """A truncated response and a refusal are different events.
+
+        `stopReason` of `length` means the provider cut the response off
+        mid-object; the model did not author a malformed answer. Both raise
+        PiDecodeError today with nothing to tell them apart.
+        """
+        (tmp_path / "history").mkdir()
+        truncated = stream(assistant_event('{"bead_id": "septa-69", "steps": [', "length"))
+        strategy = PiStrategy(
+            repo_root=tmp_path,
+            env=TEST_ENV,
+            runner=FakeRunner(RunnerResult(exit_code=0, stdout=truncated)),
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            strategy.complete(call)
+        assert caught.value.stop_reason == "length"
+
+    def test_ps17_a_refusal_reports_the_stop_reason_that_ended_it(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        (tmp_path / "history").mkdir()
+        strategy = PiStrategy(
+            repo_root=tmp_path,
+            env=TEST_ENV,
+            runner=FakeRunner(
+                RunnerResult(exit_code=0, stdout=stream(assistant_event(self.REFUSAL)))
+            ),
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            strategy.complete(call)
+        assert caught.value.stop_reason == "stop", "the model chose to say this"
+        assert caught.value.assistant_text == self.REFUSAL
+
+    def test_ps23_the_stop_reason_is_the_terminating_messages(
+        self, tmp_path: Path, call: GenerativeCall
+    ) -> None:
+        """Read off the last TEXT-BEARING message, a truncated turn said `stop`.
+
+        A provider that cuts the turn off after the last content block emits a
+        terminating message carrying `length` and no text. PS-18 names that as
+        the one real structural signal at this seam, and it was being
+        overwritten by the deliberate stop of an earlier message.
+        """
+        (tmp_path / "history").mkdir()
+        stdout = stream(
+            assistant_event('{"bead_id": "septa-69", "steps": [', "stop"),
+            {"type": "message_end",
+             "message": {"role": "assistant", "content": [], "stopReason": "length"}},
+        )
+        strategy = PiStrategy(
+            repo_root=tmp_path,
+            env=TEST_ENV,
+            runner=FakeRunner(RunnerResult(exit_code=0, stdout=stdout)),
+        )
+        with pytest.raises(PiDecodeError) as caught:
+            strategy.complete(call)
+        assert caught.value.stop_reason == "length", "the turn was truncated"
+        assert caught.value.assistant_text == '{"bead_id": "septa-69", "steps": ['
+
+    def test_ps17_extract_assistant_text_still_returns_the_bare_string(self) -> None:
+        """The refusal must not be intercepted during extraction.
+
+        PS-6's guard fires on transport failure only. A refusal terminates
+        normally, and the extracted text is what an external consumer records
+        as the model's actual output.
+        """
+        text = extract_assistant_text(stream(assistant_event(self.REFUSAL)))
+        assert text == self.REFUSAL
+        assert isinstance(text, str)
 
 
 class TestEndToEnd:
