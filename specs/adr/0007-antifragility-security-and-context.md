@@ -183,15 +183,39 @@ len(render_payload) == K + len(json.dumps(str(repo_root))) - 2
 correction this section has needed.** This paragraph published
 `K == 1811` in the present tense with no producer and no date. Rendered by the
 snippet below in a detached worktree at `4df24cc`, `K` is
-[reading: septacore/payload-constant@2026-08-14](../../FIGURES.md) — and 1,811
-is true of no tree at all, having been derived from the 1,838 that failure 5
-records as false at the commit it warranted. Even the corrected value is true of
-some trees and not of every one: `K` is a constant of *one method against one
-bead* — it moves with `TriageAgent.plan_task`'s docstring, with the serialized
-bead, and with anything that changes what `describe_type` renders. It is not a
-constant of the harness, so this ADR states the identity and names the command,
-and publishes no value at all. Where a value is needed as evidence it is a dated
-reading with its source, never a sentence here.
+[reading: septacore/payload-constant@2026-08-14](../../FIGURES.md).
+
+**The sentence that stood here was itself a false universal, and that is the
+fourth correction** (`septa-150`). It read *"1,811 is true of no tree at all,
+having been derived from the 1,838 that failure 5 records as false at the commit
+it warranted."* The derivation half is right: `1838 − 29 + 2 = 1811`, computed
+from a payload figure that was already recorded as false. The universal half is
+not. On 2026-08-14 the snippet below was run in a detached worktree at every
+commit from `4df24cc` to the tip of the `septa-131` stack, and `K` is:
+
+| Commits | `K` | What moved it |
+| :--- | ---: | :--- |
+| `4df24cc` … `d9d3277` | 1,791 | — |
+| `b76881c`, `d804243` | **1,811** | PS-21: the rendered contract states every type parameter |
+| `01fa7d3` | 2,166 | PS-24: a purpose sentence on each of `TaskPlan`'s five fields |
+
+So 1,811 is not true of no tree. It is exactly `K` at two commits of the very
+stack that shipped the sentence denying it — a number reached by bad arithmetic
+over a false figure, made true by a later change, and falsified again one commit
+after that. Three values, one thirteen-commit stack, and no arithmetic error
+among the three.
+
+That is what the false universal was reaching for and overshot: `K` is a constant
+of *one method against one bead*. It moves with `TriageAgent.plan_task`'s
+docstring, with the serialized bead, and with anything that changes what
+`describe_type` renders. Stating that requires naming the trees measured and the
+commits they were measured at — fourteen commits were rendered and every other
+tree in the world was not, while *"true of no tree at all"* claims both. **Do not
+quantify over what you did not enumerate.**
+
+So this ADR states the identity and names the command, and publishes no value of
+its own. Where a value is needed as evidence it is a dated reading with its
+source, never a sentence here.
 
 **The three-roots table that stood here is deleted rather than recomputed, for
 the reason septa-145 records.** It published `C:\x` at 1,816, this root at 1,838

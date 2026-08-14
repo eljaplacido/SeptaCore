@@ -17,8 +17,11 @@ benefit. Four capabilities were cancelled today on evidence; one was added.
 ## Counts, and the commands that produce them
 
 **This table has had its readings column deleted, and the deletion is the
-point.** It is the canonical index of every count this repository would
-otherwise publish, and `README.md` points at it rather than restating anything.
+point.** It is the index of every **live** count this repository publishes — the
+quantities recomputable from the present tree — and `README.md` points at it
+rather than restating anything. It is *not* an index of every number on this
+page, and it never was: category 5 below names what it leaves out. Marking the
+gap is the difference between an index and a warranty.
 
 Three consecutive revisions of this document corrected a stale figure and
 introduced a fresh stale figure inside the correction. The 2026-08-12 revision
@@ -73,12 +76,26 @@ The last row is in the table but is a snippet rather than a count, because the
 per-call injection budget **has no constant to publish at all** — see the
 Plane 3 row below.
 
-Where anything further down this page still carries a number, it is one of
-four things, and nothing else: a citation of a `FIGURES.md` key, checked by the
-gate; a requirement-id range that can be read off the spec it cites; a dated
-reading on a repository that is not this one, recorded in
-[`specs/readings.jsonl`](specs/readings.jsonl) and in an ADR with its source; or
-a figure pinned to a named commit, reproducible by checking that commit out.
+Where anything further down this page carries a number, it is one of **five**
+things — and the fifth is why the sentence that stood here was false. It read
+*"one of four things, and nothing else"*, on a page that also carries the 61.2%
+routing result, the 0.9–1.4% compressible share, the 24.5% mutation score and
+the merged-PR counts, none of which is any of the four (`septa-151`). The
+categories:
+
+1. a citation of a `FIGURES.md` key, checked by the gate;
+2. a requirement-id range, readable off the spec it cites;
+3. a dated reading recorded in [`specs/readings.jsonl`](specs/readings.jsonl)
+   with its source — which the gate now also compares against its own committed
+   history, so a reading cannot be deleted or edited to agree with today (FG-13);
+4. a figure pinned to a named commit, reproducible by checking that commit out;
+5. **a historical measurement — a cancelled experiment, a past run, or a number
+   this document itself once got wrong — reported where it was taken and checked
+   by nothing.** Every result that killed Plane 4 and Plane 5-transport is in
+   this class, as is the record of this page's own drift. They stay because
+   deleting the evidence that cancelled a capability would leave the
+   cancellation unsupported. They are *named* here rather than covered by a
+   warranty, because that is the difference between a record and a claim.
 
 ---
 
