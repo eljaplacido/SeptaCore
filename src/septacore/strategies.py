@@ -519,7 +519,43 @@ def describe_type(return_type: Any) -> str:
 
 
 def _type_name(annotation: Any) -> str:
-    return getattr(annotation, "__name__", None) or str(annotation)
+    """PS-19: render an annotation with every type parameter it declares.
+
+    The previous body was `getattr(annotation, "__name__", None) or
+    str(annotation)`. Every parameterised generic in Python carries a
+    `__name__` equal to its bare origin, so the first branch always won and
+    the parameters were discarded before `str()` was ever reached: the model
+    was shown `tuple` for `tuple[str, ...]` and the bare word `Optional` for
+    `Optional[X]`, while the same type spelled `X | None` rendered correctly
+    only because `types.UnionType` has no `__name__`.
+
+    Rendering is in JSON's vocabulary, not Python's -- `None` is `null` --
+    because the thing being described is a JSON payload. PS-21 bounds this:
+    a dataclass renders by name and is never expanded inline, so a
+    self-referential annotation terminates.
+    """
+    if annotation is Any:
+        return "Any"
+    if annotation is None or annotation is type(None):
+        return "null"
+    if annotation is Ellipsis:
+        return "..."
+    origin = get_origin(annotation)
+    if origin is None:
+        # An Enum's contract is the values its members carry; the class name
+        # names nothing the model can emit.
+        if isinstance(annotation, type) and issubclass(annotation, Enum):
+            return " | ".join(repr(member.value) for member in annotation)
+        return getattr(annotation, "__name__", None) or str(annotation)
+    if origin is Literal:
+        return " | ".join(repr(arg) for arg in get_args(annotation))
+    if _is_union(origin):
+        return " | ".join(_type_name(arg) for arg in get_args(annotation))
+    args = get_args(annotation)
+    base = getattr(origin, "__name__", None) or str(origin)
+    if not args:
+        return base
+    return f"{base}[{', '.join(_type_name(arg) for arg in args)}]"
 
 
 def _json_block(value: Any) -> str:

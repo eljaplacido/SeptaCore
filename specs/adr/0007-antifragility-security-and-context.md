@@ -299,6 +299,63 @@ structural task needs the repository map; a one-line fix does not. The conclusio
 survives the correction under every denominator, which is the reason to state it
 and not a defence for having published a number that was never measured.
 
+### The output contract did not state the contract — found here, fixed since
+
+Measured at `4df24cc`, `describe_type(TaskPlan)` rendered the whole output
+contract in 158 chars, and two of its five fields arrived at the model as:
+
+```
+- `steps`: tuple
+- `open_questions`: tuple
+```
+
+The annotations are `tuple[str, ...]`. **The element type was never stated.**
+`describe_type` rendered a parameterised generic by its `__name__`, which for
+`tuple[str, ...]` is `tuple`.
+
+This is recorded here because it changes the *interpretation* of a number this
+project has published elsewhere: contract violations counted against the decoder
+cannot all be decoder defects when the contract the model was shown did not
+contain the constraint it violated. A provenance note reading "the model
+returned dicts where `tuple[str, ...]` was declared" is describing something
+that was declared in the source and not in the prompt. How the count splits
+between the two causes is unmeasured, and this ADR does not guess at it.
+
+**What was owed, and what closed it.** Under Article IX this needed a
+requirement in `specs/0003-pi-strategy.md` with a provenance note and a test
+confirmed to fail before the fix. The revision of this ADR immediately before
+this one still read *"what is owed and not yet delivered"* — in a changeset that
+had already delivered it, which is the same class of defect as the paragraph it
+was written to prevent, one iteration later. It is closed:
+
+- **PS-19** requires the rendered contract to state every type parameter of a
+  parameterised annotation, and **PS-21** bounds the recursion so a
+  self-referential annotation terminates. Both are in
+  `specs/0003-pi-strategy.md` with provenance, and both are counted by
+  `python -m septacore.traceability`. That stage's ratio is
+  [figure: traceability.verified](../../FIGURES.md) of
+  [figure: traceability.declared](../../FIGURES.md).
+
+  **Correction, 2026-08-14.** This sentence read *"which reports 153/153
+  verified"*, in the present tense, from the day it was written. It was
+  [reading: septacore/traceability@2026-08-13](../../FIGURES.md) at `4df24cc`
+  and it is the pair of figures above today; 153/153 was true at no commit
+  examined. This is the fourth of the seven defects catalogued in SPEC-0015, and
+  it survived three remediation rounds inside the ADR written to record the
+  first one — which is the whole argument for a producer rather than a habit.
+- `describe_type(TaskPlan)` now renders `steps` and `open_questions` as
+  `tuple[str, ...]`.
+
+**The cost, measured once and stated with its denominator.** The contract goes
+158 → **178** chars, `+20`. Against the system prompt that is **exactly zero**,
+because `describe_type` is reached from `render_payload` and never from
+`render_system_prompt`. Against the payload it is **+1.10%** of the 1,818 chars
+that payload rendered before the fix — the figure `specs/0003-pi-strategy.md`
+publishes, and the same measurement, because both were taken from
+`C:\Users\35845\SeptaCore`; from any other root the percentage differs in its
+second decimal for the reason set out above. Against everything injected per
+call it is **+0.20%** (20 of 10,080).
+
 **Decision: selective injection, gated on measurement.** The run record
 (septa-54, adopted from centralbrain) must exist first, so the saving can be
 shown rather than assumed. Until then the hardening that *is* in place stays

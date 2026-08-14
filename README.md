@@ -383,7 +383,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | **1 Specification** (back half) | **Built** | 10 constitutional articles, 9 ADRs, one EARS spec per subsystem, dependency-aware ledger, traceability enforced by the gate |
 | **1 Specification** (front half) | Next | Intake and the intent→waves compiler (`septa-57`, `septa-60`) |
-| **2 Execution** | Partial | Typed kernel, 1 agent class, 1 inference seam, 3 gated skills. No *implementing* agent; structured output validates shape but not scalars |
+| **2 Execution** | Partial | Typed kernel, 1 agent class, 1 inference seam, 3 gated skills. No *implementing* agent. Structured output now validates the annotation, not the shape (PS-15…PS-21), and the rendered contract states the parameters the decoder enforces |
 | **3 Memory L1** | **Built** | Capped *and* floored; map regenerated and compared |
 | **3 Memory L2** | Seam broken | `history/` is gitignored, so nothing survives a clone (`septa-41`) |
 | **4 Epistemic routing** | **Rejected on evidence** | Measured **61.2%** against a 44.9% baseline; Chaotic recall **0%**. Reopening needs new measurement, not a trigger |
