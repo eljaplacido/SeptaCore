@@ -26,26 +26,26 @@ Recomputed from this tree on every gate run.
 | Key | Quantity | Value | Unit | Producer |
 | :--- | :--- | ---: | :--- | :--- |
 | `articles` | constitutional articles | 10 | count | `^## Article` in AGENTS.md |
-| `specs` | numbered specifications | 14 | count | `specs/[0-9]*.md` |
+| `specs` | numbered specifications | 15 | count | `specs/[0-9]*.md` |
 | `adrs` | architecture decision records | 9 | count | `specs/adr/[0-9]*.md` |
 | `plateau.criteria` | plateau criteria declared | 12 | count | table rows opening `**P-N**` in specs/adr/0009-the-plateau.md |
 | `plateau.holding` | plateau criteria not marked false | 11 | count | the same rows, minus those marked ❌ in specs/adr/0009-the-plateau.md |
-| `gate.builtin_steps` | steps a repository that declared nothing gets | 7 | count | `len(septacore.gate.builtin_steps(root))` |
+| `gate.builtin_steps` | steps a repository that declared nothing gets | 8 | count | `len(septacore.gate.builtin_steps(root))` |
 | `gate.exit_codes` | values in the gate's exit contract | 4 | count | distinct DG-7 exit constants in `septacore.gate` |
-| `traceability.verified` | declared requirements an executing test names | 170 | count | `python -m septacore.traceability` |
-| `traceability.declared` | EARS requirements declared in specs/ | 170 | count | `python -m septacore.traceability` |
+| `traceability.verified` | declared requirements an executing test names | 174 | count | `python -m septacore.traceability` |
+| `traceability.declared` | EARS requirements declared in specs/ | 174 | count | `python -m septacore.traceability` |
 | `mutation.mutants` | mutants in the honesty catalog | 16 | count | `len(septacore.mutation.CATALOG)` |
 | `mutation.honesty_rules` | gate honesty rules the catalog is measured against | 32 | count | DG-/GT- requirements reachable from specs/ |
 | `mutation.rules_without_mutant` | honesty rules carrying no mutant | 18 | count | `_declared_requirements(root) - covered_requirements(CATALOG)` |
 | `repomap.cap` | character cap on llms.txt | 4000 | chars | `septacore.repomap.MAX_CHARS` |
-| `repomap.chars` | rendered length of llms.txt | 3062 | chars | `len(RepoMap(root).render())` |
+| `repomap.chars` | rendered length of llms.txt | 3191 | chars | `len(RepoMap(root).render())` |
 | `memory.cap.memory_md` | character cap on MEMORY.md | 4000 | chars | `septacore.memory.MANIFEST_CAPS` |
 | `memory.cap.user_md` | character cap on USER.md | 2000 | chars | `septacore.memory.MANIFEST_CAPS` |
 | `core_memory.ceiling` | largest core-memory block that can render | 6056 | chars | the caps plus their section headers and joins |
 | `system_prompt.ceiling` | largest system prompt that can be injected | 10477 | chars | `len(getdoc(TriageAgent)) + 2 + core_memory.ceiling + 2 + repomap.cap` |
 | `strategies.coerce_lines` | source lines in `strategies._coerce` | 80 | lines | `len(inspect.getsource(_coerce).splitlines())` |
-| `src.lines` | source lines under src/septacore | 4740 | lines | `*.py` under `src/septacore`, `__pycache__` excluded |
-| `tests.lines` | source lines under tests | 5929 | lines | `*.py` under `tests`, `__pycache__` excluded |
+| `src.lines` | source lines under src/septacore | 5027 | lines | `*.py` under `src/septacore`, `__pycache__` excluded |
+| `tests.lines` | source lines under tests | 6140 | lines | `*.py` under `tests`, `__pycache__` excluded |
 | `climatenews.gate-overhead.readings` | recorded readings of gate-overhead on `climatenews` | 2 | count | rows in `specs/readings.jsonl` |
 | `climatenews.steps-run.readings` | recorded readings of steps-run on `climatenews` | 1 | count | rows in `specs/readings.jsonl` |
 | `council.gate-overhead.readings` | recorded readings of gate-overhead on `council` | 3 | count | rows in `specs/readings.jsonl` |
