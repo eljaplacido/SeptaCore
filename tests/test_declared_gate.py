@@ -30,6 +30,7 @@ from septacore.gate import (
     census,
     load_steps,
     report_lines,
+    resolve_step_executable,
     run,
 )
 
@@ -1200,3 +1201,29 @@ class TestRelativeExecutableResolution:
         assert [r.status for r in report.results] == ["could-not-measure"], (
             "a path that does not exist must not silently resolve through PATH"
         )
+
+    def test_dg26_resolution_does_not_dereference_symlinks(
+        self, tmp_path: Path
+    ) -> None:
+        """A venv interpreter IS a symlink to the system one on POSIX.
+
+        Dereferencing it hands back the base interpreter, whose `sys.prefix`
+        is outside the virtual environment, so the venv's site-packages
+        disappear -- the same class of defect as septa-159 and reached by
+        trying to fix it. CI caught this: `.venv/bin/python` resolved to
+        `/opt/hostedtoolcache/.../python3.13` and `septacore` was not importable.
+        """
+        root = tmp_path / "governed"
+        real = root / "real"
+        real.mkdir(parents=True)
+        (real / "python.exe").write_bytes(b"")
+        (root / ".venv").symlink_to(real, target_is_directory=True)
+
+        steps = self._declare(root, [".venv/python.exe"])
+        resolved = Path(resolve_step_executable(steps[0], root))
+
+        assert resolved.is_absolute()
+        assert resolved == Path(os.path.abspath(root / ".venv" / "python.exe")), (
+            "the declared path must survive resolution, symlinks included"
+        )
+        assert ".venv" in resolved.parts, "the symlink was dereferenced"

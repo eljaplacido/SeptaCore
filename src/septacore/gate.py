@@ -404,7 +404,13 @@ def resolve_step_executable(step: Step, root: Path) -> str | None:
             # to `shutil.which(Path(name).name)`, which finds a DIFFERENT file
             # sharing the basename and launches it under the declared name.
             return None
-        return str(candidate.resolve())
+        # DG-26: absolute, but NOT `Path.resolve()`. A venv interpreter is a
+        # symlink to the base one on POSIX, and dereferencing it moves
+        # `sys.prefix` outside the environment, so the venv's site-packages
+        # vanish. That is septa-159 again, reached by trying to fix it: CI
+        # resolved `.venv/bin/python` to the hosted toolchain's python3.13 and
+        # `septacore` stopped being importable.
+        return os.path.abspath(candidate)
     return shutil.which(name)
 
 

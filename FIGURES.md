@@ -44,8 +44,8 @@ Recomputed from this tree on every gate run.
 | `core_memory.ceiling` | largest core-memory block that can render | 6056 | chars | the caps plus their section headers and joins |
 | `system_prompt.ceiling` | largest system prompt that can be injected | 10477 | chars | `len(getdoc(TriageAgent)) + 2 + core_memory.ceiling + 2 + repomap.cap` |
 | `strategies.coerce_lines` | source lines in `strategies._coerce` | 80 | lines | `len(inspect.getsource(_coerce).splitlines())` |
-| `src.lines` | source lines under src/septacore | 5129 | lines | `*.py` under `src/septacore`, `__pycache__` excluded |
-| `tests.lines` | source lines under tests | 6336 | lines | `*.py` under `tests`, `__pycache__` excluded |
+| `src.lines` | source lines under src/septacore | 5135 | lines | `*.py` under `src/septacore`, `__pycache__` excluded |
+| `tests.lines` | source lines under tests | 6363 | lines | `*.py` under `tests`, `__pycache__` excluded |
 | `climatenews.gate-overhead.readings` | recorded readings of gate-overhead on `climatenews` | 2 | count | rows in `specs/readings.jsonl` |
 | `climatenews.steps-run.readings` | recorded readings of steps-run on `climatenews` | 1 | count | rows in `specs/readings.jsonl` |
 | `council.gate-overhead.readings` | recorded readings of gate-overhead on `council` | 3 | count | rows in `specs/readings.jsonl` |
