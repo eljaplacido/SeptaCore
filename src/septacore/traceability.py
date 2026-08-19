@@ -51,21 +51,70 @@ def _is_skip_mark(node: ast.expr) -> bool:
     return len(path) >= 2 and path[-2] == "mark" and path[-1] in SKIP_MARKS
 
 
-def _calls_skip(node: ast.AST) -> bool:
-    """TR-10: `pytest.skip(...)` anywhere lexically inside the body.
+def _skip_bindings(tree: ast.Module) -> frozenset[str]:
+    """TR-12: every bare name this module binds to pytest's ``skip``.
+
+    `from pytest import skip as bail` binds `bail`. Detection must follow the
+    binding, because the spelling was never the property that mattered -- it was
+    only the property that happened to be true of the forms already written.
+
+    Attribute forms (`pytest.skip`, `pt.skip`) need no entry here: they are
+    caught by the spelling rule in :func:`_is_skip_call`, which TR-12 keeps
+    precisely so that adding resolution cannot subtract coverage.
+    """
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "pytest":
+            for alias in node.names:
+                if alias.name == "skip":
+                    names.add(alias.asname or alias.name)
+    return frozenset(names)
+
+
+def _is_skip_call(call: ast.Call, bindings: frozenset[str]) -> bool:
+    """TR-10/TR-12: does this call disqualify the test that contains it?
+
+    A union of two rules, and the union is the requirement. The spelling rule
+    alone missed `as bail`; a resolution rule alone would stop refusing a call
+    named `skip` that pytest never bound, which fails safe today and which
+    septa-142 tracks separately.
+    """
+    path = _attribute_path(call.func)
+    if path[-1:] == ["skip"]:
+        return True
+    return len(path) == 1 and path[0] in bindings
+
+
+def _calls_skip(node: ast.AST, bindings: frozenset[str] = frozenset()) -> bool:
+    """TR-10: a disqualifying skip call anywhere lexically inside the body.
 
     Lexical, not semantic. A skip reached through a helper or a fixture is
     invisible here; SPEC-0007 states that defeat mode rather than implying it.
     """
     for child in ast.walk(node):
-        if isinstance(child, ast.Call) and _attribute_path(child.func)[-1:] == ["skip"]:
+        if isinstance(child, ast.Call) and _is_skip_call(child, bindings):
             return True
     return False
 
 
 def _module_is_skipped(tree: ast.Module) -> bool:
-    """TR-10: `pytestmark = pytest.mark.skip(...)` disables the whole file."""
+    """TR-10/TR-11: nothing in this module can run.
+
+    Two routes, and the second is the one septa-139 found. `pytestmark = ...`
+    is an assignment; `pytest.skip(..., allow_module_level=True)` is an
+    expression statement at module scope, which the assignment scan could never
+    match. The keyword is not what decides it -- a bare module-scope skip call
+    aborts the import too -- so position is the test, not the argument list.
+
+    A skip nested inside a module-level `if` is deliberately not caught: that is
+    a conditional skip, and TR-10 refuses the unconditional forms without
+    evaluating conditions.
+    """
+    bindings = _skip_bindings(tree)
     for node in tree.body:
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            if _is_skip_call(node.value, bindings):
+                return True
         if not isinstance(node, ast.Assign):
             continue
         if not any(
@@ -79,11 +128,15 @@ def _module_is_skipped(tree: ast.Module) -> bool:
     return False
 
 
-def _executes(node: TestNode) -> bool:
-    """TR-10: whether this test function can actually run."""
+def _executes(node: TestNode, bindings: frozenset[str] = frozenset()) -> bool:
+    """TR-10/TR-12: whether this test function can actually run.
+
+    *bindings* are the names its module binds to pytest's ``skip``, so a call
+    through a renamed import disqualifies the test as surely as the spelling.
+    """
     return not (
         any(_is_skip_mark(decorator) for decorator in node.decorator_list)
-        or _calls_skip(node)
+        or _calls_skip(node, bindings)
     )
 
 
@@ -119,6 +172,7 @@ def _claims_in(tree: ast.Module) -> list[str]:
     """
     if _module_is_skipped(tree):
         return []
+    bindings = _skip_bindings(tree)
     # A skip mark on a class disables every test under it, so those functions
     # must not contribute their own claims either.
     disabled: set[int] = {
@@ -136,14 +190,14 @@ def _claims_in(tree: ast.Module) -> list[str]:
             live = [
                 test
                 for test in _tests_in(node)
-                if id(test) not in disabled and _executes(test)
+                if id(test) not in disabled and _executes(test, bindings)
             ]
             if not live:
                 continue
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if not node.name.startswith("test"):
                 continue
-            if id(node) in disabled or not _executes(node):
+            if id(node) in disabled or not _executes(node, bindings):
                 continue
         else:
             continue

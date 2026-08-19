@@ -108,6 +108,38 @@ fundamental property first: that the requirement is not simply forgotten.
   correct reading of a gate that asks the wrong question. The requirement
   therefore belongs in the gate, not in a review convention.
 
+- **TR-11 (Unwanted):** If a module cannot be imported without skipping — because
+  it calls `pytest.skip(..., allow_module_level=True)` at module scope, or assigns
+  a skip mark to `pytestmark` — then no test defined in that module shall count as
+  verification of any requirement.
+
+  **Provenance.** Found by audit on 2026-08-18 (septa-139), five days after TR-10
+  landed. Reproduced: a two-requirement probe tree in which `pytest` reported
+  `2 skipped` while the same tree's traceability stage reported
+  `GREEN - 2/2 requirements verified`. `_module_is_skipped` inspected only a
+  `pytestmark` *assignment*, and a module-level skip call is an expression
+  statement, so it matched nothing; `_calls_skip` walks function bodies, so it
+  never saw a call outside one.
+
+  **This is not defeat mode 1.** The section below accepts *indirection* — a skip
+  reached through a helper or a fixture — as an out-of-scope evasion that reads as
+  evasion in review. `allow_module_level=True` is the opposite: it is pytest's
+  own documented API for skipping a module, it is one line, and it reads as
+  diligence. A guard that misses the standard way to do the thing it forbids is
+  not a guard with a stated limitation; it is a guard with a hole.
+
+- **TR-12 (Unwanted):** If the skip callable is bound under another name — as in
+  `from pytest import skip as bail` — then a call through that binding shall still
+  disqualify the test. Detection shall resolve the module's import bindings and
+  shall additionally keep matching on the spelling `skip`, so that adding
+  resolution cannot make the guard weaker than the version it replaces.
+
+  **Provenance.** The same audit. `from pytest import skip` was caught because the
+  bare name matched the spelling; `as bail` was not, and no rule said which of the
+  two the guard depended on. The union is stated in the requirement because a
+  detection rule that trades one blind spot for another is how TR-10 came to need
+  TR-11.
+
 ## The chosen detection method, and how to defeat it
 
 TR-10 is enforced by a **static AST scan of the naming test**, not by reading
@@ -115,10 +147,13 @@ a pytest outcome report. The scan treats a test as non-executing when any of
 these is true:
 
 - a call to `pytest.skip(...)` appears lexically anywhere inside the test
-  function body;
+  function body, or a call through any name the module binds to pytest's `skip`
+  (TR-12);
 - `pytest.mark.skip` or `pytest.mark.skipif` decorates the function or its
   enclosing test class;
-- the module assigns `pytestmark` a `skip`/`skipif` mark.
+- the module assigns `pytestmark` a `skip`/`skipif` mark, **or calls
+  `pytest.skip(..., allow_module_level=True)` at module scope** (TR-11), in which
+  case no test in the module is executable.
 
 A test class contributes its own name and docstring as a claim only when at
 least one test function it encloses is executable.
@@ -140,7 +175,10 @@ This one is defeated by:
 
 1. **Indirection.** `def _todo(): pytest.skip("later")` called from the test
    body is not detected; nor is a fixture that skips, nor `pytest.importorskip`,
-   nor a `raises Skipped` written by hand.
+   nor a `raises Skipped` written by hand. **Two routes once covered by this mode
+   are now requirements rather than accepted limitations**: a module-level skip
+   (TR-11) and a renamed import of `skip` (TR-12). Both were reachable with one
+   line of standard pytest, which is not what this mode was written to excuse.
 2. **Conditional skips that are always true.** `skipif(True, ...)` is caught
    because the mark is caught, but `skipif(sys.platform == "linux", ...)` on a
    Linux-only CI leg is not distinguishable from a legitimate portability skip.

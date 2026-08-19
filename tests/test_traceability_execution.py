@@ -160,3 +160,107 @@ class TestTheGateReportsIt:
         output = capsys.readouterr().out
         assert "XX-1" in output
         assert "0/1" in output
+
+
+class TestModuleLevelSkipIsNotVerification:
+    """TR-11. A module that cannot be imported without skipping verifies nothing.
+
+    Measured 2026-08-18 (septa-139): a two-requirement probe tree in which pytest
+    reported `2 skipped` while the same tree's traceability stage reported
+    `GREEN - 2/2 requirements verified`.
+    """
+
+    def test_tr11_module_level_skip_disqualifies_every_test_in_the_file(
+        self, sandbox: Path
+    ) -> None:
+        write_test(sandbox, (
+            "import pytest\n\n"
+            'pytest.skip("not yet", allow_module_level=True)\n\n\n'
+            "def test_xx1_named_but_never_imported() -> None:\n"
+            "    assert True\n"
+        ))
+        assert "XX-1" in Traceability(root=sandbox).unreferenced()
+
+    def test_tr11_the_keyword_is_not_what_makes_it_module_level(
+        self, sandbox: Path
+    ) -> None:
+        """Position decides, not the keyword. A bare module-scope skip call also
+        aborts the import, and pytest merely errors instead of skipping."""
+        write_test(sandbox, (
+            "import pytest\n\n"
+            'pytest.skip("not yet")\n\n\n'
+            "def test_xx1_named_but_never_imported() -> None:\n"
+            "    assert True\n"
+        ))
+        assert "XX-1" in Traceability(root=sandbox).unreferenced()
+
+    def test_tr11_a_skip_inside_a_function_is_not_module_level(
+        self, sandbox: Path
+    ) -> None:
+        """The guard must not over-refuse: a module defining a helper that skips
+        still executes, and its OTHER tests remain verification (septa-142)."""
+        write_test(sandbox, (
+            "import pytest\n\n\n"
+            "def _helper() -> None:\n"
+            '    pytest.skip("only if called")\n\n\n'
+            "def test_xx1_runs_and_asserts() -> None:\n"
+            "    assert True\n"
+        ))
+        assert Traceability(root=sandbox).unreferenced() == {}
+
+    def test_tr11_a_module_level_skip_still_fails_the_stage(
+        self, sandbox: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_test(sandbox, (
+            "import pytest\n\n"
+            'pytest.skip("not yet", allow_module_level=True)\n\n\n'
+            "def test_xx1_named_but_never_imported() -> None:\n"
+            "    assert True\n"
+        ))
+        assert main(["--root", str(sandbox)]) == 1
+        assert "XX-1" in capsys.readouterr().out
+
+
+class TestRenamedSkipIsStillASkip:
+    """TR-12. The binding disqualifies the test, not the spelling."""
+
+    def test_tr12_a_renamed_import_of_skip_is_caught(self, sandbox: Path) -> None:
+        write_test(sandbox, (
+            "from pytest import skip as bail\n\n\n"
+            "def test_xx1_named_but_skipped() -> None:\n"
+            '    bail("not yet")\n'
+        ))
+        assert "XX-1" in Traceability(root=sandbox).unreferenced()
+
+    def test_tr12_an_unrenamed_from_import_is_still_caught(
+        self, sandbox: Path
+    ) -> None:
+        """The spelling route must keep working: TR-12 is a union, never a swap."""
+        write_test(sandbox, (
+            "from pytest import skip\n\n\n"
+            "def test_xx1_named_but_skipped() -> None:\n"
+            '    skip("not yet")\n'
+        ))
+        assert "XX-1" in Traceability(root=sandbox).unreferenced()
+
+    def test_tr12_an_aliased_module_import_is_caught(self, sandbox: Path) -> None:
+        write_test(sandbox, (
+            "import pytest as pt\n\n\n"
+            "def test_xx1_named_but_skipped() -> None:\n"
+            '    pt.skip("not yet")\n'
+        ))
+        assert "XX-1" in Traceability(root=sandbox).unreferenced()
+
+    def test_tr12_a_local_name_that_is_not_pytests_skip_still_counts(
+        self, sandbox: Path
+    ) -> None:
+        """Resolution must not become the only rule. A call named `skip` that
+        pytest never bound is still refused, because TR-12 keeps the spelling
+        match; this pins the union so a later refactor cannot quietly drop it."""
+        write_test(sandbox, (
+            "def skip(_reason: str) -> None:\n"
+            "    return None\n\n\n"
+            "def test_xx1_named_but_skipped() -> None:\n"
+            '    skip("not yet")\n'
+        ))
+        assert "XX-1" in Traceability(root=sandbox).unreferenced()
