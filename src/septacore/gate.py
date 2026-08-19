@@ -240,6 +240,11 @@ def builtin_steps(root: Path) -> list[Step]:
         Step("spec traceability", (py, "-m", "septacore.traceability"), requires=("specs",)),
         Step("skill integrity", (py, "-m", "septacore.skills"), requires=(".pi/skills",)),
         Step("unit tests", (py, "-m", "pytest"), requires=("tests",)),
+        # DL-3: advisory, and it must stay advisory. This is the only step that
+        # reads flow rather than state, and a blocking verdict here would be
+        # cleared only by the merge it was blocking.
+        Step("delivery", (py, "-m", "septacore.delivery"), kind="advisory",
+             requires=(".git",)),
     ]
 
 
