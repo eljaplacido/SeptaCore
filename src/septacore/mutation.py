@@ -76,9 +76,23 @@ CATALOG: tuple[Mutant, ...] = (
     ),
     Mutant(
         requirement="DG-8", path=GATE,
-        old="        if resolved is None and not Path(step.argv[0]).exists():",
+        old="        if resolved is None:",
         new="        if False:",
         note="a missing toolchain is treated as a defect in the code under test",
+    ),
+    Mutant(
+        requirement="DG-26", path=GATE,
+        old="    if _names_a_path(name):",
+        new="    if False:",
+        note="a written-down path goes through PATH again, so the gate launches "
+             "the harness's interpreter while reporting the project's (septa-159)",
+    ),
+    Mutant(
+        requirement="DG-27", path=GATE,
+        old="            return None",
+        new="            return shutil.which(Path(name).name)",
+        note="an absent declared path falls back to a PATH lookup on its "
+             "basename, so a different file is launched under the declared name",
     ),
     Mutant(
         requirement="DG-10", path=GATE,
@@ -106,7 +120,7 @@ CATALOG: tuple[Mutant, ...] = (
     ),
     Mutant(
         requirement="DG-16", path=GATE,
-        old="        argv = [resolved or step.argv[0], *step.argv[1:]]",
+        old="        argv = [resolved, *step.argv[1:]]",
         new="        argv = list(step.argv)",
         note="the bare name is launched, so a PATHEXT shim cannot start",
         # MU-8: the gap between resolvable and launchable is PATHEXT's. On
