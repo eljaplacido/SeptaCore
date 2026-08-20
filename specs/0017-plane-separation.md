@@ -23,20 +23,35 @@ here: the corpus was built to contain the contrast, so what is shown is that the
 third exit value is reachable and correctly placed, not how often real work
 produces one; and no producer arm made any of the artifacts.
 
-**The kernel's deficit is its payload.** Experiment 50 ablated the document
-SeptaCore sends, five arms over 100 cells. `pi_bare` at 0.650 beats the whole
-payload at 0.200 (p = 0.022), and beats every single-section ablation
-(p = 0.002, 0.000, 0.000). The deficit is therefore in the document, not in
-`PiStrategy` and not in the orchestration.
+**The kernel's deficit was retracted while this specification was open, and the
+retraction is why the requirement below rests on neither measurement.**
 
-Those two results point the same way. **The component with evidence for it
-should not be shipped inside the component with evidence against it.**
+The draft of this section cited experiment 50 -- five arms, 100 cells, `pi_bare`
+0.650 against the whole payload at 0.200 -- as establishing that the deficit lay
+in the document SeptaCore sends. Experiment 51 retracted it, along with 45 and
+49. The check that produced the deficit accepted one of seventeen hedging words,
+and across all 100 cells **every** run that failed it had a populated
+`open_questions` containing genuine questions. It scored phrasing, not the
+behaviour. Corrected: septacore 0.650, `pi_payload` 0.800, `pi_bare` 0.800,
+5/2 discordant, **p = 0.453 and adequately powered** -- a real null rather than
+an underpowered one.
 
-There is a second, older reason, and it is the one that survives even if both
-measurements are later overturned. A certifier that imports the kernel cannot
-be installed without a model client. `septacore init` writes one file and
-promises a project no new dependencies; that promise is false the moment the
-package it installs contains an inference seam.
+A residual survives and is small: on the behaviour itself, septacore is silent
+3/20 against `pi_bare`'s 0/20. The direction of the original claim holds; the
+magnitude collapses from a published ~40 points to at most ~15, which needs
+roughly 106 pairs to resolve and had 20.
+
+**So there is no measured case against the kernel, and this specification does
+not need one.** The reason that survives both the result and its retraction is
+the plain one: a certifier that imports the kernel cannot be installed without a
+model client. `septacore init` writes one file and promises a project no new
+dependencies, and that promise is false the moment the package it installs
+contains an inference seam.
+
+That reason was written into the draft as the one that would survive if the
+measurements were overturned. They were, three days later, and it did -- which
+is the whole argument for stating a decision's load-bearing reason separately
+from its most impressive one.
 
 ## The edge this specification cuts
 
@@ -64,12 +79,14 @@ Two reasons, and the second is the binding one:
 1. It withdraws **CM-6** and **RM-8**, which declare that the rendered core
    memory block and the rendered map are injected. Retiring two live
    requirements on evidence is an ADR, not a refactor.
-2. **It moves the document experiment 50 measured.** A section-level ablation is
-   priced at roughly 300 cells and has not been run or abandoned. Changing the
-   payload while that question is open invalidates the pin and makes any
-   follow-up compare against a moved target — which is exactly what AgentLab's
-   `harness-changed-mid-experiment` check exists to catch. The harness must not
-   move underneath its own experiment.
+2. **It moves the document that is still under measurement.** Experiment 50's
+   ablation is retracted, but the residual it left is not: septacore silent 3/20
+   against 0/20 needs roughly 106 pairs and has had 20. Changing the payload
+   while that question is open invalidates the pin and makes any follow-up
+   compare against a moved target -- which is exactly what AgentLab's
+   `harness-changed-mid-experiment` check exists to catch. The retraction
+   narrowed the question; it did not close it, and the harness must not move
+   underneath the run that closes it.
 
 ## Requirements (EARS)
 
