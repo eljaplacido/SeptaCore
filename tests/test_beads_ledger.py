@@ -7,6 +7,7 @@ Bead: septa-4.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -310,3 +311,111 @@ class TestConcurrentWrites:
                 ledger.create(type="task", title="second", provenance="bl-10")
 
         assert path.read_text(encoding="utf-8") == before, "the ledger was damaged"
+
+
+class TestIdUniquenessAcrossRefs:
+    """BL-12/BL-13: an id is unique across every ref, not just the checkout.
+
+    Provenance: septa-155/septa-163. Five collisions in one session, each
+    recovered by copying one branch's ledger onto another, which is why every
+    pull request that session had to be stacked.
+
+    These build real git repositories. A fabricated ref list would prove the
+    scanner works rather than that the allocator consults it, which is the
+    distinction ADR-0009's P-6 section was written about.
+    """
+
+    @staticmethod
+    def _repo(root: Path) -> None:
+        root.mkdir(parents=True, exist_ok=True)
+        for args in (("init", "-q", "-b", "master"),
+                     ("config", "user.email", "t@example.invalid"),
+                     ("config", "user.name", "T"),
+                     ("config", "commit.gpgsign", "false")):
+            subprocess.run(["git", "-C", str(root), *args], check=True,
+                           capture_output=True)
+
+    @staticmethod
+    def _commit(root: Path, message: str) -> None:
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True,
+                       capture_output=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", message],
+                       check=True, capture_output=True)
+
+    def _ledger(self, root: Path) -> BeadsLedger:
+        path = root / ".beads" / "issues.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text("", encoding="utf-8")
+        return BeadsLedger(path=path)
+
+    def test_bl12_allocation_skips_an_id_taken_on_another_branch(
+        self, tmp_path: Path
+    ) -> None:
+        """The exact failure: two branches from one commit, same id."""
+        root = tmp_path / "repo"
+        self._repo(root)
+        ledger = self._ledger(root)
+        ledger.create(type="task", title="one", provenance="p")  # -1
+        self._commit(root, "base")
+
+        # Branch A takes -2 and is committed away from the working tree.
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", "a"],
+                       check=True, capture_output=True)
+        taken = ledger.create(type="task", title="branch a", provenance="p")
+        self._commit(root, "a")
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "master"],
+                       check=True, capture_output=True)
+
+        # Branch B, cut from the same commit, must NOT reuse it.
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", "b"],
+                       check=True, capture_output=True)
+        minted = ledger.create(type="task", title="branch b", provenance="p")
+        assert minted.id != taken.id, (
+            f"both branches minted {minted.id}; the allocator read only the "
+            "working tree"
+        )
+
+    def test_bl12_a_tag_also_reserves_an_id(self, tmp_path: Path) -> None:
+        root = tmp_path / "repo"
+        self._repo(root)
+        ledger = self._ledger(root)
+        ledger.create(type="task", title="one", provenance="p")
+        self._commit(root, "base")
+        reserved = ledger.create(type="task", title="tagged", provenance="p")
+        self._commit(root, "tagged")
+        subprocess.run(["git", "-C", str(root), "tag", "v1"], check=True,
+                       capture_output=True)
+        subprocess.run(["git", "-C", str(root), "reset", "-q", "--hard", "HEAD~1"],
+                       check=True, capture_output=True)
+        minted = ledger.create(type="task", title="after reset", provenance="p")
+        assert minted.id != reserved.id, "a tag is a ref and reserves its ids"
+
+    def test_bl12_outside_a_repository_it_still_allocates(
+        self, tmp_path: Path
+    ) -> None:
+        """A tree with no git is not an error; there are simply no other refs."""
+        ledger = self._ledger(tmp_path / "plain")
+        first = ledger.create(type="task", title="one", provenance="p")
+        second = ledger.create(type="task", title="two", provenance="p")
+        assert first.id != second.id
+
+    def test_bl13_a_duplicate_id_raises_rather_than_picking_one(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / ".beads" / "issues.jsonl"
+        path.parent.mkdir(parents=True)
+        row = ('{"id": "septa-1", "type": "task", "title": "t", "status": '
+               '"ready", "priority": 2, "provenance": "p", "deps": []}')
+        path.write_text(row + "\n" + row + "\n", encoding="utf-8")
+        with pytest.raises(Exception) as excinfo:
+            BeadsLedger(path=path).load()
+        assert "septa-1" in str(excinfo.value)
+
+    def test_bl13_the_duplicate_guard_does_not_fire_on_a_clean_ledger(
+        self, tmp_path: Path
+    ) -> None:
+        ledger = self._ledger(tmp_path / "clean")
+        ledger.create(type="task", title="one", provenance="p")
+        ledger.create(type="task", title="two", provenance="p")
+        assert len(ledger.load()) == 2
