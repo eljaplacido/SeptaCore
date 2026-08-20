@@ -361,6 +361,40 @@ convention.
   list into a file the governed repository controls reopens that hole one
   level down. A repository could pass by declaring one trivially-true step.
   The census does not prevent that — it makes it impossible to do silently.
+- **DG-26 (Unwanted):** If a step's `argv[0]` is a **path** — it contains a
+  separator, rather than being a bare name looked up on `PATH` — then the gate
+  shall resolve it against that step's working directory and launch the absolute
+  result. It shall never hand a relative executable to the operating system.
+
+  **Provenance.** Found on 2026-08-19 by adopting `agentlab`, the first governed
+  project since the plateau. `septacore init` emits
+  `{"argv": [".venv/Scripts/python.exe", "-m", "pytest"]}`, and `run()` passed
+  that string through unchanged. On Windows `CreateProcess` resolves a relative
+  application name against the **parent** process's working directory and
+  ignores the `cwd` argument, so the gate launched
+  `SeptaCore/.venv/Scripts/python.exe` while its own header line printed
+  `agentlab/.venv/Scripts/python.exe`. Eighteen collection errors for `pandas`,
+  `pydantic` and `yaml` — every one present in `agentlab`'s environment and
+  absent from SeptaCore's zero-dependency one.
+
+  **This is DG-10 reached through the other door.** DG-10 resolves the
+  interpreter for *built-in* steps. Nothing resolved it for *declared* ones, and
+  `init` writes the relative form, which reads as correct.
+
+  **The consequence is Windows-only and the defect is not.** On POSIX the child
+  changes directory before `exec`, so a relative `argv[0]` resolves against the
+  step's cwd and the same declaration behaves correctly. A test asserting *which
+  binary ran* would therefore pass on a Linux runner against the unfixed code —
+  a test that cannot fail, which is the class SPEC-0007 TR-10 exists to refuse.
+  The verification is on the **resolution**: the argv the gate announces and
+  launches must be absolute, on every platform.
+
+- **DG-27 (Unwanted):** If a step's `argv[0]` is a path and no file exists at
+  that location under the step's working directory, then the step shall report
+  *could not measure*. The gate shall not fall back to a `PATH` lookup: a bare
+  name may legitimately come from `PATH`, but a path somebody wrote down must
+  not silently resolve to a different file somewhere else.
+
 
 ## Deliberate non-goals
 

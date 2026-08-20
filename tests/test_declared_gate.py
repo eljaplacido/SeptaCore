@@ -30,6 +30,7 @@ from septacore.gate import (
     census,
     load_steps,
     report_lines,
+    resolve_step_executable,
     run,
 )
 
@@ -1108,3 +1109,121 @@ class TestReadingTheDeclarationIsFallible:
 
         assert gate_main(["--repo", str(tmp_path)]) == EXIT_COULD_NOT_MEASURE
         assert "NOT MEASURED" in capsys.readouterr().out
+
+
+class TestRelativeExecutableResolution:
+    """DG-26/DG-27: a path in argv[0] resolves against the STEP's directory.
+
+    Provenance: septa-159, found by adopting `agentlab`. The gate printed the
+    governed project's interpreter and launched the harness's, because Windows
+    resolves a relative application name against the parent process's working
+    directory and ignores `cwd`.
+
+    Every assertion here is on the RESOLUTION, never on which binary ran. On
+    POSIX the child chdirs before exec, so a which-binary assertion passes on a
+    Linux runner against the unfixed code -- a test that cannot fail, which is
+    exactly what TR-10 refuses.
+    """
+
+    @staticmethod
+    def _declare(root: Path, argv: list[str], cwd: str = ".") -> list[Step]:
+        (root / ".septacore.json").write_text(
+            json.dumps({"steps": [{"name": "probe", "argv": argv, "cwd": cwd}]}),
+            encoding="utf-8",
+        )
+        return load_steps(root)
+
+    def test_dg26_a_relative_argv0_is_announced_as_an_absolute_path(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "governed"
+        (root / "tools").mkdir(parents=True)
+        probe = root / "tools" / "probe.exe"
+        probe.write_bytes(b"")
+        steps = self._declare(root, ["tools/probe.exe"])
+
+        announced: list[list[str]] = []
+        run(root, steps, on_step=lambda _s, argv: announced.append(argv))
+
+        assert announced, "the step must have been reached at all"
+        launched = Path(announced[0][0])
+        assert launched.is_absolute(), f"a relative argv[0] was launched: {launched}"
+        assert launched == probe.resolve(), "resolved against the wrong root"
+
+    def test_dg26_resolution_is_against_the_step_cwd_not_the_root(
+        self, tmp_path: Path
+    ) -> None:
+        """A step with its own `cwd` resolves relative to that subdirectory."""
+        root = tmp_path / "governed"
+        sub = root / "backend" / "bin"
+        sub.mkdir(parents=True)
+        probe = sub / "probe.exe"
+        probe.write_bytes(b"")
+        steps = self._declare(root, ["bin/probe.exe"], cwd="backend")
+
+        announced: list[list[str]] = []
+        run(root, steps, on_step=lambda _s, argv: announced.append(argv))
+        assert announced
+        assert Path(announced[0][0]) == probe.resolve()
+
+    def test_dg26_a_bare_name_still_goes_through_path(self, tmp_path: Path) -> None:
+        """DG-16 must survive: `npm` has no separator and belongs to PATH."""
+        root = tmp_path / "governed"
+        root.mkdir()
+        interpreter = Path(sys.executable).name
+        steps = self._declare(root, [interpreter, "-c", "pass"])
+
+        announced: list[list[str]] = []
+        run(root, steps, on_step=lambda _s, argv: announced.append(argv))
+        assert announced, "a bare name resolvable on PATH must still run"
+        assert Path(announced[0][0]).is_absolute(), "which() returns an absolute path"
+
+    def test_dg27_a_path_that_does_not_exist_is_could_not_measure(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "governed"
+        root.mkdir()
+        steps = self._declare(root, [".venv/Scripts/python.exe", "-m", "pytest"])
+        report = run(root, steps)
+        assert [r.status for r in report.results] == ["could-not-measure"]
+
+    def test_dg27_a_missing_path_does_not_fall_back_to_path_lookup(
+        self, tmp_path: Path
+    ) -> None:
+        """The defect in one line: a written-down path must never become a
+        different file that happens to share its basename."""
+        root = tmp_path / "governed"
+        root.mkdir()
+        interpreter = Path(sys.executable).name
+        # This basename IS resolvable on PATH; the declared path is not present.
+        steps = self._declare(root, [f"nonexistent/{interpreter}", "-c", "pass"])
+        report = run(root, steps)
+        assert [r.status for r in report.results] == ["could-not-measure"], (
+            "a path that does not exist must not silently resolve through PATH"
+        )
+
+    def test_dg26_resolution_does_not_dereference_symlinks(
+        self, tmp_path: Path
+    ) -> None:
+        """A venv interpreter IS a symlink to the system one on POSIX.
+
+        Dereferencing it hands back the base interpreter, whose `sys.prefix`
+        is outside the virtual environment, so the venv's site-packages
+        disappear -- the same class of defect as septa-159 and reached by
+        trying to fix it. CI caught this: `.venv/bin/python` resolved to
+        `/opt/hostedtoolcache/.../python3.13` and `septacore` was not importable.
+        """
+        root = tmp_path / "governed"
+        real = root / "real"
+        real.mkdir(parents=True)
+        (real / "python.exe").write_bytes(b"")
+        (root / ".venv").symlink_to(real, target_is_directory=True)
+
+        steps = self._declare(root, [".venv/python.exe"])
+        resolved = Path(resolve_step_executable(steps[0], root))
+
+        assert resolved.is_absolute()
+        assert resolved == Path(os.path.abspath(root / ".venv" / "python.exe")), (
+            "the declared path must survive resolution, symlinks included"
+        )
+        assert ".venv" in resolved.parts, "the symlink was dereferenced"

@@ -375,6 +375,45 @@ def is_declared(root: Path) -> bool:
     return (root / DECLARATION).is_file()
 
 
+def _names_a_path(name: str) -> bool:
+    """DG-26: is this a path somebody wrote down, or a bare name for PATH?"""
+    return "/" in name or "\\" in name or Path(name).is_absolute()
+
+
+def resolve_step_executable(step: Step, root: Path) -> str | None:
+    """DG-26/DG-27: the absolute program this step launches, or None.
+
+    A **path** resolves against the step's own working directory and is
+    returned absolute. Handing a relative executable to the operating system is
+    the defect septa-159 records: Windows resolves a relative application name
+    against the *parent* process's working directory and ignores ``cwd``, so the
+    gate launched the harness's interpreter while reporting the project's.
+
+    A **bare name** still goes through ``PATH`` -- DG-16 depends on it, because
+    ``shutil.which`` honours PATHEXT and turns ``npm`` into ``npm.CMD``.
+
+    Returning None means *could not measure*: DG-27 forbids falling back to a
+    PATH lookup when a written-down path is absent, since a different file
+    sharing the basename is not the file that was declared.
+    """
+    name = step.argv[0]
+    if _names_a_path(name):
+        candidate = (root / step.cwd / name)
+        if not candidate.is_file():
+            # DG-27: refuse. The tempting wrong implementation is to fall back
+            # to `shutil.which(Path(name).name)`, which finds a DIFFERENT file
+            # sharing the basename and launches it under the declared name.
+            return None
+        # DG-26: absolute, but NOT `Path.resolve()`. A venv interpreter is a
+        # symlink to the base one on POSIX, and dereferencing it moves
+        # `sys.prefix` outside the environment, so the venv's site-packages
+        # vanish. That is septa-159 again, reached by trying to fix it: CI
+        # resolved `.venv/bin/python` to the hosted toolchain's python3.13 and
+        # `septacore` stopped being importable.
+        return os.path.abspath(candidate)
+    return shutil.which(name)
+
+
 def run(
     root: Path,
     steps: list[Step] | None = None,
@@ -406,20 +445,19 @@ def run(
             report.results.append(StepResult(step, "not-applicable"))
             continue
         # DG-8: a missing toolchain is not a defect in the code under test.
-        resolved = shutil.which(step.argv[0])
-        if resolved is None and not Path(step.argv[0]).exists():
-            report.results.append(StepResult(step, "could-not-measure"))
-            continue
         # DG-15: a declaration naming a directory the repository has since
-        # moved must report, not raise.
+        # moved must report, not raise. This is resolved FIRST now, because
+        # DG-26 resolves the executable against it.
         workdir = root / step.cwd
         if not workdir.is_dir():
             report.results.append(StepResult(step, "could-not-measure"))
             continue
-        # DG-16: run the thing we checked for. `shutil.which` honours PATHEXT
-        # and resolves `npm` to `npm.CMD`; subprocess with shell=False cannot
-        # launch the bare name and raises. That is PS-11 one layer up.
-        argv = [resolved or step.argv[0], *step.argv[1:]]
+        # DG-16/DG-26: run the thing we checked for, and never a relative path.
+        resolved = resolve_step_executable(step, root)
+        if resolved is None:
+            report.results.append(StepResult(step, "could-not-measure"))
+            continue
+        argv = [resolved, *step.argv[1:]]
         # GT-1: announce the resolved command immediately before launching it,
         # so a caller can print progress without owning the loop -- owning it
         # is what made the census run once per step (septa-124).
@@ -472,7 +510,7 @@ def _module_is_importable(step: Step, root: Path) -> bool:
         return True
     try:
         probe = subprocess.run(
-            [shutil.which(argv[0]) or argv[0], "-c", f"import {argv[2]}"],
+            [resolve_step_executable(step, root) or argv[0], "-c", f"import {argv[2]}"],
             cwd=root / step.cwd, check=False,
             stdin=subprocess.DEVNULL, capture_output=True,
             timeout=PROBE_TIMEOUT,  # DG-20
@@ -618,7 +656,9 @@ def _dry_run(root: Path, steps: list[Step]) -> int:
             continue
         # The RESOLVED argv, not the declared one: `npm` and `npm.CMD` are
         # different answers to "what will run here" (DG-16).
-        resolved = shutil.which(step.argv[0]) or step.argv[0]
+        # DG-26: the dry run must print what would ACTUALLY launch, or it
+        # certifies a command the real run does not make.
+        resolved = resolve_step_executable(step, root) or step.argv[0]
         command = " ".join([resolved, *step.argv[1:]])
         print(f"[check] WOULD RUN {step.name}: {command}")
         print(f"[check]   in {root / step.cwd}")
