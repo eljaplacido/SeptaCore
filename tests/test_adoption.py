@@ -286,3 +286,74 @@ class TestItWarnsAboutAbsentLaunchers:
 
         assert "not on PATH" in output
         assert "task" in output
+
+
+class TestDeclaredExitContracts:
+    """IN-15: a tool whose exit contract init knows is written down.
+
+    Provenance: septa-162, found by replaying the gate over agentlab's last 20
+    commits. 16 of 20 could not be imported at all -- pytest exit 2, zero tests
+    collected -- and the gate said `failed` for every one. Nothing was measured.
+    """
+
+    def test_in15_the_pytest_step_declares_pytests_exit_contract(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "tests").mkdir()
+        emitted = json.loads(render(plan_adoption(tmp_path)))
+        tests = [s for s in emitted["steps"] if s["name"] == "tests"]
+        assert tests, "a tree with tests/ must yield a tests step"
+        exit_map = tests[0].get("exit_map")
+        assert exit_map, "IN-15: the contract must be emitted, not left implicit"
+        # 1 is a real failure and must stay one. 2..5 mean the suite never
+        # delivered a verdict.
+        assert "1" not in exit_map, "a failing suite is a failure, not an absence"
+        for code in ("2", "3", "4", "5"):
+            assert exit_map[code] == "could-not-measure", code
+
+    def test_in15_exit_five_is_the_zero_denominator(self, tmp_path: Path) -> None:
+        """pytest returns 5 for `no tests collected`, which is GT-6 arriving
+        through a tool's own exit code. Calling it a failure has the sign
+        wrong; calling it a pass would be worse."""
+        (tmp_path / "tests").mkdir()
+        emitted = json.loads(render(plan_adoption(tmp_path)))
+        tests = [s for s in emitted["steps"] if s["name"] == "tests"][0]
+        assert tests["exit_map"]["5"] == "could-not-measure"
+
+    def test_in15_the_emitted_map_survives_the_gate_loader(
+        self, tmp_path: Path
+    ) -> None:
+        """A declaration init writes must be one the gate accepts (DG-21), and
+        the step it loads must actually classify by it."""
+        from septacore.gate import load_steps
+
+        (tmp_path / "tests").mkdir()
+        (tmp_path / ".septacore.json").write_text(
+            render(plan_adoption(tmp_path)), encoding="utf-8"
+        )
+        step = [s for s in load_steps(tmp_path) if s.name == "tests"][0]
+        assert step.outcome(0) == "passed"
+        assert step.outcome(1) == "failed"
+        assert step.outcome(2) == "could-not-measure"
+        assert step.outcome(5) == "could-not-measure"
+
+    def test_in15_an_unrecognised_tool_gets_no_invented_map(
+        self, tmp_path: Path
+    ) -> None:
+        """IN-6/IN-7: transcription, never invention. A wrapper script init did
+        not choose has an exit contract init does not know, and guessing one is
+        the confident falsehood P-5 forbids."""
+        (tmp_path / "scripts").mkdir()
+        wrapper = tmp_path / "scripts" / "verify.sh"
+        wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        emitted = json.loads(render(plan_adoption(tmp_path)))
+        for step in emitted["steps"]:
+            if "verify.sh" in " ".join(step["argv"]):
+                assert "exit_map" not in step, "init must not invent a contract"
+
+    def test_in15_render_stays_a_pure_function_of_the_tree(
+        self, tmp_path: Path
+    ) -> None:
+        """IN-8 must survive the addition: same tree, same bytes."""
+        (tmp_path / "tests").mkdir()
+        assert render(plan_adoption(tmp_path)) == render(plan_adoption(tmp_path))

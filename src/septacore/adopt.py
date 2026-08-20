@@ -183,6 +183,44 @@ def plan_adoption(root: Path) -> Plan:
     return plan
 
 
+#: IN-15: exit contracts of tools `init` chooses itself, transcribed from their
+#: documentation. Only codes that differ from the default belong here -- 0 is
+#: passed and any other code is failed unless this says otherwise (DG-18).
+#:
+#: pytest: 1 tests failed, 2 interrupted, 3 internal error, 4 usage error,
+#: 5 no tests collected. Everything from 2 up means the suite never delivered a
+#: verdict, and 5 is GT-6's zero denominator arriving through an exit code.
+#:
+#: A tool absent from this table gets no map. Guessing a contract for somebody
+#: else's wrapper script is the confident falsehood P-5 forbids, and IN-6/IN-7
+#: already draw that line for a project's own gate.
+KNOWN_EXIT_CONTRACTS: dict[str, dict[str, str]] = {
+    "pytest": {
+        "2": "could-not-measure",
+        "3": "could-not-measure",
+        "4": "could-not-measure",
+        "5": "could-not-measure",
+    },
+}
+
+
+def known_exit_map(step: Step) -> dict[str, str]:
+    """IN-15: the documented contract of the tool this step runs, if known.
+
+    Keys on `-m <tool>` and on a bare tool name, which is how `init` writes the
+    steps it derives. It deliberately does not scan the whole argv: a step that
+    merely *mentions* pytest inside a wrapper is not a step whose exit codes are
+    pytest's, and DG-9 already records what substring matching over argv costs.
+    """
+    argv = step.argv
+    tool: str | None = None
+    if len(argv) >= 3 and argv[1] == "-m":
+        tool = argv[2]
+    elif argv:
+        tool = Path(argv[0]).name.removesuffix(".exe")
+    return dict(KNOWN_EXIT_CONTRACTS.get(tool or "", {}))
+
+
 def render(plan: Plan) -> str:
     """IN-8: bytes that are a pure function of the tree.
 
@@ -202,6 +240,10 @@ def render(plan: Plan) -> str:
             step["kind"] = emitted.step.kind
         if emitted.step.requires:
             step["requires"] = list(emitted.step.requires)
+        # IN-15: sorted, so IN-8's pure-function-of-the-tree property holds.
+        contract = known_exit_map(emitted.step)
+        if contract:
+            step["exit_map"] = {k: contract[k] for k in sorted(contract)}
         steps.append(step)
     return json.dumps({"steps": steps}, indent=2) + "\n"
 

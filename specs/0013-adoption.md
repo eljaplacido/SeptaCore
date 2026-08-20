@@ -109,6 +109,35 @@ refuse rather than guess.**
   languages the emitted steps actually cover — so an operator can see what
   adoption did and did not buy before trusting a green line from it.
 
+- **IN-15 (Ubiquitous):** When `init` derives a step from a tool whose exit
+  contract is documented and stable, it shall emit that contract as an
+  `exit_map`. A tool that distinguishes *tests failed* from *nothing ran* is
+  telling the gate exactly what the four-value contract exists to carry, and
+  dropping it collapses the verdict to binary at the moment the distinction
+  matters.
+
+  **Provenance.** Found on 2026-08-20 by replaying the gate over `agentlab`'s
+  last 20 commits — the first defect from a governed project since adoption.
+  **16 of 20 committed states could not be imported at all**: pytest exited 2
+  with zero tests collected, and the gate reported `failed` for every one.
+  Nothing was measured. `failed` says the suite ran and found the code wrong;
+  the truth was that no suite ran.
+
+  DG-8's importability probe cannot see this. It asks whether *the step's own*
+  module imports — `pytest`, which does — not whether the code under test does.
+
+  **This does not make the gate interpret.** DG-18 is explicit that the gate
+  infers no contract it was not told, and that stays true. The knowledge belongs
+  to `init`, which chose the tool and therefore knows its exit codes; writing
+  them down is transcription in exactly the sense IN-6 and IN-7 already use for
+  a project's own wrapper script. A tool `init` does *not* recognise gets no map
+  and the existing advisory note instead.
+
+  **Exit 5 is the important one.** pytest returns it for *no tests collected*,
+  which is GT-6's zero denominator arriving through a tool's own exit code. A
+  gate that calls that a failure has the sign wrong; a gate that called it a
+  pass would be worse.
+
 ## Deliberate non-goals
 
 `init` does not generate a constitution, specifications, skills or memory
