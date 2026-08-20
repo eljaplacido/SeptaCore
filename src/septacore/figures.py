@@ -41,6 +41,19 @@ REGENERATE_COMMAND = "python -m septacore.figures --write"
 GIT_TIMEOUT_SECONDS = 30
 
 # FG-9: how prose points at a figure or a reading instead of restating it.
+#: SP-4 (SPEC-0017): keys whose producer lives in the kernel. The certifier
+#: must import without a model client, so it cannot compute these -- but four
+#: documents cite `system_prompt.ceiling`, and deleting the key would take FG-9
+#: RED on every one of them. A citation that resolves to "producer absent" is
+#: honest; a citation that resolves to nothing is a broken document, and a
+#: number computed by importing the kernel is the dependency SP-1 forbids.
+ABSENT_PRODUCERS: tuple[tuple[str, str], ...] = (
+    ("system_prompt.ceiling",
+     "producer lives in the kernel (`getdoc(TriageAgent)`); the certifier "
+     "cannot compute it without importing what SP-1 forbids"),
+)
+
+
 FIGURE_CITATION = re.compile(r"\[figure:\s*(?P<key>[A-Za-z0-9._\-]+)\]")
 READING_CITATION = re.compile(
     r"\[reading:\s*(?P<subject>[^\]/@]+)/(?P<quantity>[^\]/@]+)@(?P<date>[^\]]+)\]"
@@ -175,21 +188,6 @@ def _core_memory_ceiling(_root: Path) -> int:
     return sum(sections) + 2 * (len(sections) - 1)
 
 
-def _system_prompt_ceiling(root: Path) -> int:
-    """FG-1 for failure 6: `specs/0003` published ~10,477 with no derivation.
-
-    It is arithmetically right today, which is what makes it dangerous: it
-    reconstructs only through `getdoc`, and one character added to the
-    TriageAgent docstring falsifies it with no signal anywhere.
-    """
-    from septacore.agents.triage import TriageAgent
-    from septacore.repomap import MAX_CHARS
-
-    identity = len(inspect.getdoc(TriageAgent) or "")
-    # `render_system_prompt` joins its three blocks with "\n\n".
-    return identity + 2 + _core_memory_ceiling(root) + 2 + MAX_CHARS
-
-
 def _coerce_lines(_root: Path) -> int:
     from septacore import strategies
 
@@ -284,9 +282,6 @@ def STRUCTURAL(root: Path) -> list[Figure]:  # noqa: N802 - a table, named as on
                "`septacore.memory.MANIFEST_CAPS`", lambda _r: MANIFEST_CAPS["USER.md"]),
         Figure("core_memory.ceiling", "largest core-memory block that can render", "chars",
                "the caps plus their section headers and joins", _core_memory_ceiling),
-        Figure("system_prompt.ceiling", "largest system prompt that can be injected", "chars",
-               "`len(getdoc(TriageAgent)) + 2 + core_memory.ceiling + 2 + repomap.cap`",
-               _system_prompt_ceiling),
         Figure("strategies.coerce_lines", "source lines in `strategies._coerce`", "lines",
                "`len(inspect.getsource(_coerce).splitlines())`", _coerce_lines),
         Figure("src.lines", "source lines under src/septacore", "lines",
@@ -421,6 +416,8 @@ class Figures:
         with two values, and false whichever the reader takes.
         """
         keys = {figure.key for figure in self.figures()}
+        # SP-4: an absent producer is still a defined key.
+        keys |= {key for key, _ in ABSENT_PRODUCERS}
         retired = {row.line for row in self.superseded_readings()}
         recorded: dict[tuple[str, str, str], list[Reading]] = {}
         for reading in self.readings():
@@ -567,6 +564,22 @@ class Figures:
                 f"| `{figure.key}` | {figure.quantity} | {value} | {figure.unit} "
                 f"| {figure.producer} |"
             )
+        if ABSENT_PRODUCERS:
+            lines += [
+                "",
+                "## Keys with no producer here",
+                "",
+                "SP-4 (SPEC-0017). These keys are **defined and citable** and carry no",
+                "value, because computing them would require the certifier to import the",
+                "kernel -- the dependency SP-1 exists to forbid. Deleting them instead",
+                "would take FG-9 RED on every document that cites them, which is a broken",
+                "document rather than an honest absence.",
+                "",
+                "| Key | Why there is no value |",
+                "| :--- | :--- |",
+            ]
+            for key, reason in ABSENT_PRODUCERS:
+                lines.append(f"| `{key}` | {reason} |")
         lines += [
             "",
             "## Readings",

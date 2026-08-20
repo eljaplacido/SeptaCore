@@ -238,6 +238,10 @@ def builtin_steps(root: Path) -> list[Step]:
         Step("published figures", (py, "-m", "septacore.figures", "--check"),
              requires=("FIGURES.md",)),
         Step("spec traceability", (py, "-m", "septacore.traceability"), requires=("specs",)),
+        # SP-1: the certifier must install without a model client, so the edge
+        # is a stage rather than an intention.
+        Step("plane separation", (py, "-m", "septacore.planes"),
+             requires=("src/septacore",)),
         Step("skill integrity", (py, "-m", "septacore.skills"), requires=(".pi/skills",)),
         Step("unit tests", (py, "-m", "pytest"), requires=("tests",)),
         # DL-3: advisory, and it must stay advisory. This is the only step that
