@@ -7,12 +7,15 @@ Bead: septa-4.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from septacore.beads import Bead, BeadsLedger
+from septacore.beads import Bead, BeadsLedger, resolve_prefix
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 FIXTURE_ISSUES = [
     {"id": "septa-1", "type": "task", "priority": 2, "status": "closed",
@@ -419,3 +422,91 @@ class TestIdUniquenessAcrossRefs:
         ledger.create(type="task", title="one", provenance="p")
         ledger.create(type="task", title="two", provenance="p")
         assert len(ledger.load()) == 2
+
+
+class TestContextualPrefix:
+    """BL-14/BL-15: an id names the project it belongs to.
+
+    Beads: septa-121, septa-164. Every governed project's work items were
+    called `septa-N` -- somebody else's identity on your backlog.
+    """
+
+    @staticmethod
+    def _seed(root: Path, rows: str = "") -> Path:
+        path = root / ".beads" / "issues.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rows, encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _row(bead_id: str) -> str:
+        return json.dumps({
+            "id": bead_id, "type": "task", "title": "t", "status": "ready",
+            "priority": 2, "provenance": "p", "deps": [],
+        }) + "\n"
+
+    def test_bl14_a_declaration_wins(self, tmp_path: Path) -> None:
+        (tmp_path / ".septacore.json").write_text(
+            json.dumps({"ledger": {"prefix": "climatenews"}}), encoding="utf-8"
+        )
+        path = self._seed(tmp_path)
+        assert resolve_prefix(tmp_path, path) == "climatenews"
+
+    def test_bl14_the_ledgers_own_history_beats_derivation(
+        self, tmp_path: Path
+    ) -> None:
+        """Order two: a rename must not fork the identity of recorded work."""
+        path = self._seed(tmp_path, self._row("acme-1") + self._row("acme-2"))
+        assert resolve_prefix(tmp_path, path) == "acme"
+
+    def test_bl14_an_empty_ledger_derives_from_the_directory(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "My Project"
+        root.mkdir()
+        path = self._seed(root)
+        assert resolve_prefix(root, path) == "my-project"
+
+    def test_bl14_derivation_sanitises(self, tmp_path: Path) -> None:
+        root = tmp_path / "Weird_Name.v2!"
+        root.mkdir()
+        path = self._seed(root)
+        prefix = resolve_prefix(root, path)
+        assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", prefix), prefix
+
+    def test_bl14_a_new_ledger_mints_under_the_derived_prefix(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "widgets"
+        root.mkdir()
+        path = self._seed(root)
+        bead = BeadsLedger(path=path, id_prefix=resolve_prefix(root, path)).create(
+            type="task", title="first", provenance="p"
+        )
+        assert bead.id == "widgets-1", bead.id
+
+    def test_bl14_this_repository_keeps_septa(self, tmp_path: Path) -> None:
+        """The rule must not renumber 164 existing beads. Order two holds."""
+        assert resolve_prefix(REPO_ROOT, REPO_ROOT / ".beads" / "issues.jsonl") == "septa"
+
+    def test_bl15_two_prefixes_in_one_ledger_raise(self, tmp_path: Path) -> None:
+        path = self._seed(tmp_path, self._row("acme-1") + self._row("other-1"))
+        with pytest.raises(Exception) as excinfo:
+            resolve_prefix(tmp_path, path)
+        assert "acme" in str(excinfo.value) and "other" in str(excinfo.value)
+
+    def test_bl15_the_guard_does_not_fire_on_one_prefix(self, tmp_path: Path) -> None:
+        path = self._seed(tmp_path, self._row("acme-1") + self._row("acme-9"))
+        assert resolve_prefix(tmp_path, path) == "acme"
+
+    def test_bl14_the_cli_actually_uses_the_resolved_prefix(
+        self, tmp_path: Path
+    ) -> None:
+        """The rule must be wired, not merely available. septa-140 recorded
+        what a requirement certified by a function nobody calls is worth."""
+        from septacore.beads import ledger_for
+
+        root = tmp_path / "widgets"
+        root.mkdir()
+        self._seed(root)
+        assert ledger_for(root).id_prefix == "widgets"

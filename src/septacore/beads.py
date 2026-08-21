@@ -111,6 +111,96 @@ def ids_across_refs(ledger_path: Path, prefix: str) -> set[str]:
     return found
 
 
+class MixedLedgerPrefixes(RuntimeError):
+    """BL-15: one ledger, two numbering schemes."""
+
+
+#: BL-14: what a derived prefix may contain. Anything else collapses to a
+#: hyphen, and a leading or trailing one is dropped.
+_PREFIX_SAFE = re.compile(r"[^a-z0-9]+")
+
+
+def _declared_prefix(root: Path) -> str | None:
+    """BL-14 order one: `{"ledger": {"prefix": "..."}}` in the declaration."""
+    declaration = root / ".septacore.json"
+    if not declaration.is_file():
+        return None
+    try:
+        payload = json.loads(declaration.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        # DG-2's stance: an unusable declaration is not a silent default. The
+        # gate reports it; the ledger simply declines to read a prefix from it.
+        return None
+    ledger = payload.get("ledger") if isinstance(payload, dict) else None
+    prefix = ledger.get("prefix") if isinstance(ledger, dict) else None
+    return prefix if isinstance(prefix, str) and prefix else None
+
+
+def _prefixes_in(path: Path) -> set[str]:
+    """Every prefix the ledger's own records already use."""
+    if not path.is_file():
+        return set()
+    found: set[str] = set()
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            identifier = json.loads(line).get("id")
+        except ValueError:
+            continue
+        if isinstance(identifier, str) and "-" in identifier:
+            found.add(identifier.rsplit("-", 1)[0])
+    return found
+
+
+def derive_prefix(root: Path) -> str:
+    """BL-14 order three: the repository's identity, sanitised.
+
+    The git remote basename where there is one, else the directory name. This
+    is a derivation rather than a guess -- it is the same identity `init` uses
+    to recognise the project -- and it only ever runs against an empty ledger.
+    """
+    name: str | None = None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True, text=True, timeout=REF_SCAN_TIMEOUT,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            name = result.stdout.strip().rstrip("/").rsplit("/", 1)[-1]
+            name = name.removesuffix(".git")
+    except (OSError, subprocess.SubprocessError):
+        name = None
+    if not name:
+        name = root.resolve().name
+    cleaned = _PREFIX_SAFE.sub("-", name.lower()).strip("-")
+    return cleaned or "project"
+
+
+def resolve_prefix(root: Path, ledger_path: Path) -> str:
+    """BL-14: declared, then the ledger's own history, then derived.
+
+    Order two is load-bearing. Deriving on every call means a directory rename
+    starts a second numbering scheme inside one ledger, and ids are immutable,
+    so both would be permanent.
+    """
+    declared = _declared_prefix(root)
+    if declared:
+        return declared
+    existing = _prefixes_in(ledger_path)
+    if len(existing) > 1:
+        raise MixedLedgerPrefixes(
+            f"{ledger_path} mixes prefixes: {', '.join(sorted(existing))}. "
+            "Two numbering schemes in one file make two beads with the same "
+            "number look interchangeable, and BL-12's uniqueness does not hold "
+            "across them."
+        )
+    if existing:
+        return existing.pop()
+    return derive_prefix(root)
+
+
 @dataclass(frozen=True)
 class Bead:
     """One work item: a single JSONL record in the ledger (BL-1)."""
@@ -348,6 +438,17 @@ def default_ledger_path(root: str | Path | None = None) -> Path:
     return resolve_root(root) / ".beads" / "issues.jsonl"
 
 
+def ledger_for(root: str | Path | None = None) -> BeadsLedger:
+    """BL-14: the governed repository's ledger, under its own prefix.
+
+    Every entry point goes through here. A resolution rule that a caller can
+    bypass is a rule that a caller will bypass -- septa-140 is the record of a
+    requirement satisfied by a function nothing invoked.
+    """
+    path = default_ledger_path(root)
+    return BeadsLedger(path=path, id_prefix=resolve_prefix(path.parent.parent, path))
+
+
 def _format(bead: Bead) -> str:
     return f"{bead.id:<10} p{bead.priority}  {bead.status:<12} {bead.title}"
 
@@ -393,7 +494,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_usage()
         return 2
 
-    ledger = BeadsLedger(path=args.ledger or default_ledger_path())
+    ledger = (BeadsLedger(path=args.ledger,
+                          id_prefix=resolve_prefix(args.ledger.parent.parent,
+                                                  args.ledger))
+              if args.ledger else ledger_for())
     try:
         if args.command == "list":
             for bead in ledger.load():
