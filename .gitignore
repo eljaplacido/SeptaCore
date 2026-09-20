@@ -54,3 +54,7 @@ opencodegoapi.md
 .cursor/hooks.json
 .cursor/hooks/
 .opencode/plugins/
+
+# gnomon shell: session snapshots and audit trails are machine-local
+.gnomon-sessions/
+.gnomon-audit/

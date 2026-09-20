@@ -1,0 +1,38 @@
+# Declared tools. Each one the model may call must appear here.
+# A tool that is declared but unreachable produces a refusal naming it —
+# never a silently shorter tool list.
+
+[[tools]]
+name = "read"
+description = "Read file contents, or list a directory"
+enabled = true
+
+[[tools]]
+name = "bash"
+description = "Execute a shell command in the project root"
+enabled = true
+timeout_seconds = 120
+
+[[tools]]
+name = "edit"
+description = "Replace exact text in a file. Must match exactly once."
+enabled = true
+
+[[tools]]
+name = "write"
+description = "Create or overwrite a file"
+enabled = true
+
+[[tools]]
+name = "skill"
+description = "Propose a skill: a durable note about how to work in this repository"
+enabled = true
+
+# MCP servers are NOT connected by this build. Declaring one is reported at
+# startup, but its tools will not be available. Capability comes from what
+# gnomon implements, not from what a model can do.
+# [mcp_servers.example]
+# name = "example-server"
+# transport = "stdio"
+# command = "npx"
+# args = ["-y", "@example/mcp-server"]

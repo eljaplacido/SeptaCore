@@ -1,0 +1,129 @@
+# gnomon configuration — the active surface.
+# Everything that governs behaviour lives in .gnomon/ and is content-hashed.
+# No machine-scoped config: if it changes what the agent does, it belongs here.
+
+[defaults]
+edit_format = "hashline"          # ast | hashline | str_replace
+sandbox = "confined"              # off | confined | strict
+approval = "on_write"             # never | on_write | always
+role_profile = "local_first"      # local_first | frontier_plan | all_remote
+max_context_tokens = 65536
+compaction = "discard"            # discard | summary | truncate
+
+[context]
+# How prior turns are replayed. sliding_window keeps retain_after tokens of
+# the oldest turns (the original ask) and fills the rest from the newest.
+policy = "sliding_window"         # full | sliding_window | summary
+retain_after = 2048               # tokens of the oldest turns to keep
+
+[endpoints.local]
+# Where inference goes lives in the surface, not in an env var: routing is
+# part of what a checkout declares, and it is hashed with everything else.
+url = "http://127.0.0.1:11434/api/chat"
+kind = "ollama"
+
+# Declared, but inert until a role names one. An endpoint costs nothing to
+# declare: nothing reaches it unless roles.toml says endpoint = "zen".
+# /endpoints lists these and reports whether the key variable is set.
+
+[endpoints.zen]
+url = "https://opencode.ai/zen/v1/chat/completions"
+kind = "openai"
+api_key_env = "OPENCODE_API_KEY"   # the NAME of the variable, never the key
+
+[endpoints.go]
+url = "http://127.0.0.1:4200/v1/chat/completions"
+kind = "openai"
+
+# To actually use one, point a role at it in roles.toml:
+#
+#   [roles.plan]
+#   model = "some-hosted-model"
+#   endpoint = "zen"
+#
+# or keep local as primary and reach for it only on failure:
+#
+#   [roles.implement.fallback]
+#   model = "some-hosted-model"
+#   endpoint = "zen"
+
+[routing]
+# A trust dial:
+#   manual  — your current role answers; a /role-prefix routes one turn.
+#   suggest — the rules propose a role and you confirm ([y]es once, [a]lways,
+#             [N]o). Run this until the rules stop surprising you.
+#   auto    — the rules pick, and say which rule fired.
+#
+# An explicit prefix always wins in every mode — being overruled after asking
+# for a role would be worse than having no routing at all. 'suggest' needs
+# someone to ask, so a non-interactive run treats it as manual.
+#
+# Rules live here, not in the model's judgement: the same input must pick the
+# same role on every machine, which a model choosing its own role would not.
+# First match wins, so order is priority.
+mode = "manual"                   # manual | suggest | auto
+default = "implement"
+
+[[routing.rules]]
+role = "coordinator"
+match = '^\s*(spec|specify|design|plan|contract|scope|propose)\b'
+why = "intent and contracts"
+
+[[routing.rules]]
+role = "verifier"
+match = '^\s*(verify|check|validate|run the tests?|run tests?|does it pass)\b'
+why = "runs the suite, cannot write"
+
+[[routing.rules]]
+role = "implementor"
+match = '^\s*(implement|build|fix|add|refactor|rename|migrate|write the)\b'
+why = "tests first, then code"
+
+[[routing.rules]]
+role = "critique"
+match = '^\s*(review|critique|audit|what.s wrong)\b'
+why = "separate context from the implementer"
+
+[[routing.rules]]
+role = "smol"
+match = '^\s*(summari[sz]e|commit message|tl;?dr)\b'
+why = "cheap, high volume"
+
+[audit]
+# Off by default: nothing is recorded unless a surface asks for it.
+#
+# When enabled, every turn, tool call and approval decision is appended to a
+# hash-chained JSONL trail. That gives the primitives a traceability regime
+# needs — an append-only record, tamper-evidence, the surface hash that
+# determined the behaviour, and recorded human oversight decisions.
+#
+# It is not a compliance claim. Whether a deployment satisfies any particular
+# regulation depends on the deployment.
+enabled = false
+
+# Outside .gnomon/ on purpose: the surface is content-hashed, so a log written
+# inside it would change the surface hash on every turn.
+dir = ".gnomon-audit"
+
+# metadata: decisions, outcomes and identifiers only — no prompt or response
+#           text is written, so a trail can be kept where the content cannot.
+# full:     text as well, after 'redact' is applied.
+record = "metadata"
+
+# Patterns scrubbed from any recorded text. Matching is always
+# case-insensitive, so do not write an inline (?i) — JavaScript regular
+# expressions reject it, and a pattern that will not compile fails OPEN.
+# gnomon warns at startup about any that do not compile.
+redact = ['(api[_-]?key|token|secret|password)s*[:=]s*S+']
+
+# Chain each record to the previous by hash, so alteration is detectable.
+chain = true
+
+[ui]
+# What the terminal shows. Declared here so every checkout renders the same.
+# Runtime /meta and /think override these for the session only.
+meta = ["turn", "role", "model", "bucket", "duration", "context", "tools"]
+meta_style = "line"               # line | compact
+think = "collapse"                # hide | collapse | show
+spinner = true
+color = true
