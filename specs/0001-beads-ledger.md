@@ -107,3 +107,30 @@ One JSON object per line. Fields: `id`, `type` (bug|epic|feature|task|chore),
 - **BL-8 (Ubiquitous):** `TriageAgent` shall source ready work exclusively
   through the ledger, inheriting dependency-aware readiness (supersedes the
   scaffold's status-only filter).
+
+- **BL-12 (Ubiquitous):** An id shall be unique across **every ref in the
+  repository**, not merely within the working tree. `create` shall allocate
+  above the highest id found in the ledger at any local branch, tag or
+  remote-tracking ref, so that two branches cut from one commit cannot mint the
+  same id.
+
+  **Provenance.** Five occurrences on 2026-08-19 and 2026-08-20 (septa-155,
+  raised to p0 on the fifth). `_next_id` took `max()` over the working tree
+  alone. A branch off `master` minted a colliding `septa-129`; the delivery
+  branch minted `septa-153`, already claimed by a pushed pull request; the
+  traceability branch inherited that collision through the recovery; and a
+  branch off the merged `master` minted `septa-154` against the delivery
+  branch's. Every recovery worked by copying one branch's ledger onto another,
+  which is why **every pull request in that session had to be stacked** — the
+  allocator, not the work, is what made parallel development impossible.
+
+  **The limit, stated rather than discovered.** A branch that exists only on a
+  remote this clone has never fetched is invisible to any local scan and can
+  still collide. That is narrower than the failure this requirement removes,
+  and it is what BL-13 exists to catch.
+
+- **BL-13 (Unwanted):** If the ledger contains two beads with the same id, then
+  every ledger operation shall raise rather than pick one. A duplicate is
+  unrecoverable in band — septa-133 records that there is no amend path and no
+  reopen — so the only safe behaviour is to refuse to read it, at the first
+  command that touches it rather than at the merge that buries it.

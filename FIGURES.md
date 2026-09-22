@@ -32,8 +32,8 @@ Recomputed from this tree on every gate run.
 | `plateau.holding` | plateau criteria not marked false | 11 | count | the same rows, minus those marked ❌ in specs/adr/0009-the-plateau.md |
 | `gate.builtin_steps` | steps a repository that declared nothing gets | 9 | count | `len(septacore.gate.builtin_steps(root))` |
 | `gate.exit_codes` | values in the gate's exit contract | 4 | count | distinct DG-7 exit constants in `septacore.gate` |
-| `traceability.verified` | declared requirements an executing test names | 183 | count | `python -m septacore.traceability` |
-| `traceability.declared` | EARS requirements declared in specs/ | 183 | count | `python -m septacore.traceability` |
+| `traceability.verified` | declared requirements an executing test names | 185 | count | `python -m septacore.traceability` |
+| `traceability.declared` | EARS requirements declared in specs/ | 185 | count | `python -m septacore.traceability` |
 | `mutation.mutants` | mutants in the honesty catalog | 18 | count | `len(septacore.mutation.CATALOG)` |
 | `mutation.honesty_rules` | gate honesty rules the catalog is measured against | 34 | count | DG-/GT- requirements reachable from specs/ |
 | `mutation.rules_without_mutant` | honesty rules carrying no mutant | 18 | count | `_declared_requirements(root) - covered_requirements(CATALOG)` |
@@ -43,8 +43,8 @@ Recomputed from this tree on every gate run.
 | `memory.cap.user_md` | character cap on USER.md | 2000 | chars | `septacore.memory.MANIFEST_CAPS` |
 | `core_memory.ceiling` | largest core-memory block that can render | 6056 | chars | the caps plus their section headers and joins |
 | `strategies.coerce_lines` | source lines in `strategies._coerce` | 80 | lines | `len(inspect.getsource(_coerce).splitlines())` |
-| `src.lines` | source lines under src/septacore | 5397 | lines | `*.py` under `src/septacore`, `__pycache__` excluded |
-| `tests.lines` | source lines under tests | 6622 | lines | `*.py` under `tests`, `__pycache__` excluded |
+| `src.lines` | source lines under src/septacore | 5490 | lines | `*.py` under `src/septacore`, `__pycache__` excluded |
+| `tests.lines` | source lines under tests | 6731 | lines | `*.py` under `tests`, `__pycache__` excluded |
 | `climatenews.gate-overhead.readings` | recorded readings of gate-overhead on `climatenews` | 2 | count | rows in `specs/readings.jsonl` |
 | `climatenews.steps-run.readings` | recorded readings of steps-run on `climatenews` | 1 | count | rows in `specs/readings.jsonl` |
 | `council.gate-overhead.readings` | recorded readings of gate-overhead on `council` | 3 | count | rows in `specs/readings.jsonl` |

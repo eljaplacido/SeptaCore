@@ -11,7 +11,9 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import time
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -38,6 +40,75 @@ class LedgerNotFound(RuntimeError):
     A repository that has not adopted the ledger is a normal state, not a
     crash. `septacore init --with-ledger` is the remedy.
     """
+
+
+#: BL-12: how long a ref scan may take before allocation gives up on it. The
+#: scan is an improvement on a working-tree read, never a precondition for it.
+REF_SCAN_TIMEOUT = 15.0
+
+
+class DuplicateBeadId(RuntimeError):
+    """BL-13: two beads share an id, and there is no amend path to fix it."""
+
+
+def _git(root: Path, *args: str, stdin: str | None = None) -> str | None:
+    """One git call, or None if git cannot be run here at all."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True, text=True, input=stdin,
+            timeout=REF_SCAN_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def ids_across_refs(ledger_path: Path, prefix: str) -> set[str]:
+    """BL-12: every id this repository has minted at any ref.
+
+    Two `git` calls regardless of how many refs exist: one to list them, one
+    `cat-file --batch` over `<sha>:<ledger path>`. A ref whose tree has no
+    ledger answers `missing` and is skipped.
+
+    Returns an empty set outside a repository, when git is absent, or when the
+    scan times out. That is deliberate -- a scan that cannot run must not stop
+    a bead being created, it must only fail to improve on the working tree.
+    """
+    toplevel_out = _git(ledger_path.parent, "rev-parse", "--show-toplevel")
+    if not toplevel_out:
+        return set()
+    root = Path(toplevel_out.strip())
+    try:
+        relative = ledger_path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return set()
+
+    refs_out = _git(root, "for-each-ref", "--format=%(objectname)")
+    if refs_out is None:
+        return set()
+    shas = sorted({line.strip() for line in refs_out.splitlines() if line.strip()})
+    if not shas:
+        return set()
+
+    batch = _git(root, "cat-file", "--batch",
+                 stdin="".join(f"{sha}:{relative}" + chr(10) for sha in shas))
+    if batch is None:
+        return set()
+
+    found: set[str] = set()
+    for line in batch.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue  # a header, a `missing` line, or a blank
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        identifier = record.get("id")
+        if isinstance(identifier, str) and identifier.startswith(f"{prefix}-"):
+            found.add(identifier)
+    return found
 
 
 @dataclass(frozen=True)
@@ -94,7 +165,20 @@ class BeadsLedger:
                 f"no ledger at {self.path} - run `septacore init --with-ledger`"
             )
         lines = self.path.read_text(encoding="utf-8").splitlines()
-        return [Bead.from_record(json.loads(line)) for line in lines if line.strip()]
+        beads = [Bead.from_record(json.loads(line)) for line in lines if line.strip()]
+        # BL-13: refuse a duplicate rather than pick one. There is no amend
+        # path and no reopen (septa-133/134), so a duplicate that reaches the
+        # trunk is unrecoverable in band -- the only safe moment to object is
+        # the first command that reads it, not the merge that buries it.
+        counts = Counter(bead.id for bead in beads)
+        duplicates = sorted(i for i, n in counts.items() if n > 1)
+        if duplicates:
+            raise DuplicateBeadId(
+                f"{self.path} contains duplicate id(s): {', '.join(duplicates)}. "
+                "Two branches minted the same number (BL-12); the ledger cannot "
+                "say which record is which, and there is no amend path."
+            )
+        return beads
 
     def get(self, bead_id: str) -> Bead:
         """Fetch a single bead; KeyError if unknown."""
@@ -172,8 +256,17 @@ class BeadsLedger:
         return updated_bead
 
     def _next_id(self, beads: list[Bead]) -> str:
+        """BL-12: above every id at every ref, not just this working tree.
+
+        The working tree alone is what let two branches cut from one commit
+        mint the same number, five times in one session (septa-155). A ref scan
+        sees any branch or tag in this clone. It does NOT see a branch that
+        exists only on an unfetched remote, which is why BL-13 refuses a
+        duplicate at read time rather than trusting this to be sufficient.
+        """
         pattern = re.compile(rf"^{re.escape(self.id_prefix)}-(\d+)$")
-        numbers = [int(m.group(1)) for b in beads if (m := pattern.match(b.id))]
+        known = {b.id for b in beads} | ids_across_refs(self.path, self.id_prefix)
+        numbers = [int(m.group(1)) for i in known if (m := pattern.match(i))]
         return f"{self.id_prefix}-{max(numbers, default=0) + 1}"
 
     def _write(self, beads: list[Bead]) -> None:
