@@ -11,7 +11,9 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import time
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -38,6 +40,165 @@ class LedgerNotFound(RuntimeError):
     A repository that has not adopted the ledger is a normal state, not a
     crash. `septacore init --with-ledger` is the remedy.
     """
+
+
+#: BL-12: how long a ref scan may take before allocation gives up on it. The
+#: scan is an improvement on a working-tree read, never a precondition for it.
+REF_SCAN_TIMEOUT = 15.0
+
+
+class DuplicateBeadId(RuntimeError):
+    """BL-13: two beads share an id, and there is no amend path to fix it."""
+
+
+def _git(root: Path, *args: str, stdin: str | None = None) -> str | None:
+    """One git call, or None if git cannot be run here at all."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True, text=True, input=stdin,
+            timeout=REF_SCAN_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def ids_across_refs(ledger_path: Path, prefix: str) -> set[str]:
+    """BL-12: every id this repository has minted at any ref.
+
+    Two `git` calls regardless of how many refs exist: one to list them, one
+    `cat-file --batch` over `<sha>:<ledger path>`. A ref whose tree has no
+    ledger answers `missing` and is skipped.
+
+    Returns an empty set outside a repository, when git is absent, or when the
+    scan times out. That is deliberate -- a scan that cannot run must not stop
+    a bead being created, it must only fail to improve on the working tree.
+    """
+    toplevel_out = _git(ledger_path.parent, "rev-parse", "--show-toplevel")
+    if not toplevel_out:
+        return set()
+    root = Path(toplevel_out.strip())
+    try:
+        relative = ledger_path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return set()
+
+    refs_out = _git(root, "for-each-ref", "--format=%(objectname)")
+    if refs_out is None:
+        return set()
+    shas = sorted({line.strip() for line in refs_out.splitlines() if line.strip()})
+    if not shas:
+        return set()
+
+    batch = _git(root, "cat-file", "--batch",
+                 stdin="".join(f"{sha}:{relative}" + chr(10) for sha in shas))
+    if batch is None:
+        return set()
+
+    found: set[str] = set()
+    for line in batch.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue  # a header, a `missing` line, or a blank
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        identifier = record.get("id")
+        if isinstance(identifier, str) and identifier.startswith(f"{prefix}-"):
+            found.add(identifier)
+    return found
+
+
+class MixedLedgerPrefixes(RuntimeError):
+    """BL-15: one ledger, two numbering schemes."""
+
+
+#: BL-14: what a derived prefix may contain. Anything else collapses to a
+#: hyphen, and a leading or trailing one is dropped.
+_PREFIX_SAFE = re.compile(r"[^a-z0-9]+")
+
+
+def _declared_prefix(root: Path) -> str | None:
+    """BL-14 order one: `{"ledger": {"prefix": "..."}}` in the declaration."""
+    declaration = root / ".septacore.json"
+    if not declaration.is_file():
+        return None
+    try:
+        payload = json.loads(declaration.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        # DG-2's stance: an unusable declaration is not a silent default. The
+        # gate reports it; the ledger simply declines to read a prefix from it.
+        return None
+    ledger = payload.get("ledger") if isinstance(payload, dict) else None
+    prefix = ledger.get("prefix") if isinstance(ledger, dict) else None
+    return prefix if isinstance(prefix, str) and prefix else None
+
+
+def _prefixes_in(path: Path) -> set[str]:
+    """Every prefix the ledger's own records already use."""
+    if not path.is_file():
+        return set()
+    found: set[str] = set()
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            identifier = json.loads(line).get("id")
+        except ValueError:
+            continue
+        if isinstance(identifier, str) and "-" in identifier:
+            found.add(identifier.rsplit("-", 1)[0])
+    return found
+
+
+def derive_prefix(root: Path) -> str:
+    """BL-14 order three: the repository's identity, sanitised.
+
+    The git remote basename where there is one, else the directory name. This
+    is a derivation rather than a guess -- it is the same identity `init` uses
+    to recognise the project -- and it only ever runs against an empty ledger.
+    """
+    name: str | None = None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True, text=True, timeout=REF_SCAN_TIMEOUT,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            name = result.stdout.strip().rstrip("/").rsplit("/", 1)[-1]
+            name = name.removesuffix(".git")
+    except (OSError, subprocess.SubprocessError):
+        name = None
+    if not name:
+        name = root.resolve().name
+    cleaned = _PREFIX_SAFE.sub("-", name.lower()).strip("-")
+    return cleaned or "project"
+
+
+def resolve_prefix(root: Path, ledger_path: Path) -> str:
+    """BL-14: declared, then the ledger's own history, then derived.
+
+    Order two is load-bearing. Deriving on every call means a directory rename
+    starts a second numbering scheme inside one ledger, and ids are immutable,
+    so both would be permanent.
+    """
+    declared = _declared_prefix(root)
+    if declared:
+        return declared
+    existing = _prefixes_in(ledger_path)
+    if len(existing) > 1:
+        raise MixedLedgerPrefixes(
+            f"{ledger_path} mixes prefixes: {', '.join(sorted(existing))}. "
+            "Two numbering schemes in one file make two beads with the same "
+            "number look interchangeable, and BL-12's uniqueness does not hold "
+            "across them."
+        )
+    if existing:
+        return existing.pop()
+    return derive_prefix(root)
 
 
 @dataclass(frozen=True)
@@ -94,7 +255,20 @@ class BeadsLedger:
                 f"no ledger at {self.path} - run `septacore init --with-ledger`"
             )
         lines = self.path.read_text(encoding="utf-8").splitlines()
-        return [Bead.from_record(json.loads(line)) for line in lines if line.strip()]
+        beads = [Bead.from_record(json.loads(line)) for line in lines if line.strip()]
+        # BL-13: refuse a duplicate rather than pick one. There is no amend
+        # path and no reopen (septa-133/134), so a duplicate that reaches the
+        # trunk is unrecoverable in band -- the only safe moment to object is
+        # the first command that reads it, not the merge that buries it.
+        counts = Counter(bead.id for bead in beads)
+        duplicates = sorted(i for i, n in counts.items() if n > 1)
+        if duplicates:
+            raise DuplicateBeadId(
+                f"{self.path} contains duplicate id(s): {', '.join(duplicates)}. "
+                "Two branches minted the same number (BL-12); the ledger cannot "
+                "say which record is which, and there is no amend path."
+            )
+        return beads
 
     def get(self, bead_id: str) -> Bead:
         """Fetch a single bead; KeyError if unknown."""
@@ -172,8 +346,17 @@ class BeadsLedger:
         return updated_bead
 
     def _next_id(self, beads: list[Bead]) -> str:
+        """BL-12: above every id at every ref, not just this working tree.
+
+        The working tree alone is what let two branches cut from one commit
+        mint the same number, five times in one session (septa-155). A ref scan
+        sees any branch or tag in this clone. It does NOT see a branch that
+        exists only on an unfetched remote, which is why BL-13 refuses a
+        duplicate at read time rather than trusting this to be sufficient.
+        """
         pattern = re.compile(rf"^{re.escape(self.id_prefix)}-(\d+)$")
-        numbers = [int(m.group(1)) for b in beads if (m := pattern.match(b.id))]
+        known = {b.id for b in beads} | ids_across_refs(self.path, self.id_prefix)
+        numbers = [int(m.group(1)) for i in known if (m := pattern.match(i))]
         return f"{self.id_prefix}-{max(numbers, default=0) + 1}"
 
     def _write(self, beads: list[Bead]) -> None:
@@ -255,6 +438,17 @@ def default_ledger_path(root: str | Path | None = None) -> Path:
     return resolve_root(root) / ".beads" / "issues.jsonl"
 
 
+def ledger_for(root: str | Path | None = None) -> BeadsLedger:
+    """BL-14: the governed repository's ledger, under its own prefix.
+
+    Every entry point goes through here. A resolution rule that a caller can
+    bypass is a rule that a caller will bypass -- septa-140 is the record of a
+    requirement satisfied by a function nothing invoked.
+    """
+    path = default_ledger_path(root)
+    return BeadsLedger(path=path, id_prefix=resolve_prefix(path.parent.parent, path))
+
+
 def _format(bead: Bead) -> str:
     return f"{bead.id:<10} p{bead.priority}  {bead.status:<12} {bead.title}"
 
@@ -300,7 +494,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_usage()
         return 2
 
-    ledger = BeadsLedger(path=args.ledger or default_ledger_path())
+    ledger = (BeadsLedger(path=args.ledger,
+                          id_prefix=resolve_prefix(args.ledger.parent.parent,
+                                                  args.ledger))
+              if args.ledger else ledger_for())
     try:
         if args.command == "list":
             for bead in ledger.load():

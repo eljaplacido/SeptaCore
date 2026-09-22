@@ -7,11 +7,15 @@ Bead: septa-4.
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from septacore.beads import Bead, BeadsLedger
+from septacore.beads import Bead, BeadsLedger, resolve_prefix
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 FIXTURE_ISSUES = [
     {"id": "septa-1", "type": "task", "priority": 2, "status": "closed",
@@ -310,3 +314,199 @@ class TestConcurrentWrites:
                 ledger.create(type="task", title="second", provenance="bl-10")
 
         assert path.read_text(encoding="utf-8") == before, "the ledger was damaged"
+
+
+class TestIdUniquenessAcrossRefs:
+    """BL-12/BL-13: an id is unique across every ref, not just the checkout.
+
+    Provenance: septa-155/septa-163. Five collisions in one session, each
+    recovered by copying one branch's ledger onto another, which is why every
+    pull request that session had to be stacked.
+
+    These build real git repositories. A fabricated ref list would prove the
+    scanner works rather than that the allocator consults it, which is the
+    distinction ADR-0009's P-6 section was written about.
+    """
+
+    @staticmethod
+    def _repo(root: Path) -> None:
+        root.mkdir(parents=True, exist_ok=True)
+        for args in (("init", "-q", "-b", "master"),
+                     ("config", "user.email", "t@example.invalid"),
+                     ("config", "user.name", "T"),
+                     ("config", "commit.gpgsign", "false")):
+            subprocess.run(["git", "-C", str(root), *args], check=True,
+                           capture_output=True)
+
+    @staticmethod
+    def _commit(root: Path, message: str) -> None:
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True,
+                       capture_output=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", message],
+                       check=True, capture_output=True)
+
+    def _ledger(self, root: Path) -> BeadsLedger:
+        path = root / ".beads" / "issues.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text("", encoding="utf-8")
+        return BeadsLedger(path=path)
+
+    def test_bl12_allocation_skips_an_id_taken_on_another_branch(
+        self, tmp_path: Path
+    ) -> None:
+        """The exact failure: two branches from one commit, same id."""
+        root = tmp_path / "repo"
+        self._repo(root)
+        ledger = self._ledger(root)
+        ledger.create(type="task", title="one", provenance="p")  # -1
+        self._commit(root, "base")
+
+        # Branch A takes -2 and is committed away from the working tree.
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", "a"],
+                       check=True, capture_output=True)
+        taken = ledger.create(type="task", title="branch a", provenance="p")
+        self._commit(root, "a")
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "master"],
+                       check=True, capture_output=True)
+
+        # Branch B, cut from the same commit, must NOT reuse it.
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", "b"],
+                       check=True, capture_output=True)
+        minted = ledger.create(type="task", title="branch b", provenance="p")
+        assert minted.id != taken.id, (
+            f"both branches minted {minted.id}; the allocator read only the "
+            "working tree"
+        )
+
+    def test_bl12_a_tag_also_reserves_an_id(self, tmp_path: Path) -> None:
+        root = tmp_path / "repo"
+        self._repo(root)
+        ledger = self._ledger(root)
+        ledger.create(type="task", title="one", provenance="p")
+        self._commit(root, "base")
+        reserved = ledger.create(type="task", title="tagged", provenance="p")
+        self._commit(root, "tagged")
+        subprocess.run(["git", "-C", str(root), "tag", "v1"], check=True,
+                       capture_output=True)
+        subprocess.run(["git", "-C", str(root), "reset", "-q", "--hard", "HEAD~1"],
+                       check=True, capture_output=True)
+        minted = ledger.create(type="task", title="after reset", provenance="p")
+        assert minted.id != reserved.id, "a tag is a ref and reserves its ids"
+
+    def test_bl12_outside_a_repository_it_still_allocates(
+        self, tmp_path: Path
+    ) -> None:
+        """A tree with no git is not an error; there are simply no other refs."""
+        ledger = self._ledger(tmp_path / "plain")
+        first = ledger.create(type="task", title="one", provenance="p")
+        second = ledger.create(type="task", title="two", provenance="p")
+        assert first.id != second.id
+
+    def test_bl13_a_duplicate_id_raises_rather_than_picking_one(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / ".beads" / "issues.jsonl"
+        path.parent.mkdir(parents=True)
+        row = ('{"id": "septa-1", "type": "task", "title": "t", "status": '
+               '"ready", "priority": 2, "provenance": "p", "deps": []}')
+        path.write_text(row + "\n" + row + "\n", encoding="utf-8")
+        with pytest.raises(Exception) as excinfo:
+            BeadsLedger(path=path).load()
+        assert "septa-1" in str(excinfo.value)
+
+    def test_bl13_the_duplicate_guard_does_not_fire_on_a_clean_ledger(
+        self, tmp_path: Path
+    ) -> None:
+        ledger = self._ledger(tmp_path / "clean")
+        ledger.create(type="task", title="one", provenance="p")
+        ledger.create(type="task", title="two", provenance="p")
+        assert len(ledger.load()) == 2
+
+
+class TestContextualPrefix:
+    """BL-14/BL-15: an id names the project it belongs to.
+
+    Beads: septa-121, septa-164. Every governed project's work items were
+    called `septa-N` -- somebody else's identity on your backlog.
+    """
+
+    @staticmethod
+    def _seed(root: Path, rows: str = "") -> Path:
+        path = root / ".beads" / "issues.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rows, encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _row(bead_id: str) -> str:
+        return json.dumps({
+            "id": bead_id, "type": "task", "title": "t", "status": "ready",
+            "priority": 2, "provenance": "p", "deps": [],
+        }) + "\n"
+
+    def test_bl14_a_declaration_wins(self, tmp_path: Path) -> None:
+        (tmp_path / ".septacore.json").write_text(
+            json.dumps({"ledger": {"prefix": "climatenews"}}), encoding="utf-8"
+        )
+        path = self._seed(tmp_path)
+        assert resolve_prefix(tmp_path, path) == "climatenews"
+
+    def test_bl14_the_ledgers_own_history_beats_derivation(
+        self, tmp_path: Path
+    ) -> None:
+        """Order two: a rename must not fork the identity of recorded work."""
+        path = self._seed(tmp_path, self._row("acme-1") + self._row("acme-2"))
+        assert resolve_prefix(tmp_path, path) == "acme"
+
+    def test_bl14_an_empty_ledger_derives_from_the_directory(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "My Project"
+        root.mkdir()
+        path = self._seed(root)
+        assert resolve_prefix(root, path) == "my-project"
+
+    def test_bl14_derivation_sanitises(self, tmp_path: Path) -> None:
+        root = tmp_path / "Weird_Name.v2!"
+        root.mkdir()
+        path = self._seed(root)
+        prefix = resolve_prefix(root, path)
+        assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", prefix), prefix
+
+    def test_bl14_a_new_ledger_mints_under_the_derived_prefix(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "widgets"
+        root.mkdir()
+        path = self._seed(root)
+        bead = BeadsLedger(path=path, id_prefix=resolve_prefix(root, path)).create(
+            type="task", title="first", provenance="p"
+        )
+        assert bead.id == "widgets-1", bead.id
+
+    def test_bl14_this_repository_keeps_septa(self, tmp_path: Path) -> None:
+        """The rule must not renumber 164 existing beads. Order two holds."""
+        assert resolve_prefix(REPO_ROOT, REPO_ROOT / ".beads" / "issues.jsonl") == "septa"
+
+    def test_bl15_two_prefixes_in_one_ledger_raise(self, tmp_path: Path) -> None:
+        path = self._seed(tmp_path, self._row("acme-1") + self._row("other-1"))
+        with pytest.raises(Exception) as excinfo:
+            resolve_prefix(tmp_path, path)
+        assert "acme" in str(excinfo.value) and "other" in str(excinfo.value)
+
+    def test_bl15_the_guard_does_not_fire_on_one_prefix(self, tmp_path: Path) -> None:
+        path = self._seed(tmp_path, self._row("acme-1") + self._row("acme-9"))
+        assert resolve_prefix(tmp_path, path) == "acme"
+
+    def test_bl14_the_cli_actually_uses_the_resolved_prefix(
+        self, tmp_path: Path
+    ) -> None:
+        """The rule must be wired, not merely available. septa-140 recorded
+        what a requirement certified by a function nobody calls is worth."""
+        from septacore.beads import ledger_for
+
+        root = tmp_path / "widgets"
+        root.mkdir()
+        self._seed(root)
+        assert ledger_for(root).id_prefix == "widgets"

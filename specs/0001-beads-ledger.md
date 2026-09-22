@@ -107,3 +107,67 @@ One JSON object per line. Fields: `id`, `type` (bug|epic|feature|task|chore),
 - **BL-8 (Ubiquitous):** `TriageAgent` shall source ready work exclusively
   through the ledger, inheriting dependency-aware readiness (supersedes the
   scaffold's status-only filter).
+
+- **BL-12 (Ubiquitous):** An id shall be unique across **every ref in the
+  repository**, not merely within the working tree. `create` shall allocate
+  above the highest id found in the ledger at any local branch, tag or
+  remote-tracking ref, so that two branches cut from one commit cannot mint the
+  same id.
+
+  **Provenance.** Five occurrences on 2026-08-19 and 2026-08-20 (septa-155,
+  raised to p0 on the fifth). `_next_id` took `max()` over the working tree
+  alone. A branch off `master` minted a colliding `septa-129`; the delivery
+  branch minted `septa-153`, already claimed by a pushed pull request; the
+  traceability branch inherited that collision through the recovery; and a
+  branch off the merged `master` minted `septa-154` against the delivery
+  branch's. Every recovery worked by copying one branch's ledger onto another,
+  which is why **every pull request in that session had to be stacked** — the
+  allocator, not the work, is what made parallel development impossible.
+
+  **The limit, stated rather than discovered.** A branch that exists only on a
+  remote this clone has never fetched is invisible to any local scan and can
+  still collide. That is narrower than the failure this requirement removes,
+  and it is what BL-13 exists to catch.
+
+- **BL-13 (Unwanted):** If the ledger contains two beads with the same id, then
+  every ledger operation shall raise rather than pick one. A duplicate is
+  unrecoverable in band — septa-133 records that there is no amend path and no
+  reopen — so the only safe behaviour is to refuse to read it, at the first
+  command that touches it rather than at the merge that buries it.
+
+- **BL-14 (Ubiquitous):** A bead id shall be prefixed with the identity of the
+  project it belongs to, resolved in this order and no other:
+
+  1. a `prefix` declared under `ledger` in `.septacore.json`;
+  2. otherwise the prefix the ledger's own beads already use, so that renaming
+     a directory cannot fork the identity of work already recorded;
+  3. otherwise a prefix derived from the repository identity — the basename of
+     the git remote, else the directory name — lowercased, with anything
+     outside `[a-z0-9]` collapsed to a hyphen.
+
+  **Provenance.** septa-121, and operator direction on 2026-08-21. Every
+  governed project's work items were called `septa-N`. A repository adopting
+  this harness had its own backlog named after somebody else's, and the id
+  carried no information about what it belonged to.
+
+  **Order two is the load-bearing one.** Deriving on every call would mean a
+  directory rename silently starts a second numbering scheme inside one ledger,
+  and ids are immutable, so both would be permanent. The ledger's own history is
+  the only stable answer once any bead exists.
+
+- **BL-15 (Unwanted):** If a ledger contains beads under more than one prefix,
+  then every ledger operation shall raise. Two prefixes mean two numbering
+  schemes sharing a file, so `septa-7` and `other-7` are different work with
+  interchangeable-looking names, and BL-12's uniqueness argument does not hold
+  across them.
+
+  **Deliberate non-goal: the id does not encode a stage, phase or maturity
+  level.** It was proposed and is rejected on the project's own evidence. An id
+  is immutable — septa-133 records that there is no amend path and septa-134
+  that there is no reopen — while a stage moves by design, since ADR-0002 makes
+  promotion evidence-gated in both directions. An id reading `l1-14` on a
+  project that reached Level 2 is a value baked into an immutable string that
+  describes a property which has since changed, which is exactly the stale-figure
+  class SPEC-0015 exists to prevent, in the one place the mechanism cannot reach.
+  Anything a reader wants to know about a bead's stage belongs in a mutable
+  field the ledger can update, beside `status` and `priority`.

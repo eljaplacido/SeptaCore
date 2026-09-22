@@ -20,12 +20,12 @@ import argparse
 from pathlib import Path
 
 from septacore import adopt, gate, memory, mutation, repomap, skills, traceability
-from septacore.beads import BeadsLedger, LedgerNotFound, _format, default_ledger_path
+from septacore.beads import BeadsLedger, LedgerNotFound, _format, ledger_for
 from septacore.repo import UngovernedRepositoryError, require_governed, resolve_root
 
 
 def _ledger(root: Path) -> BeadsLedger:
-    return BeadsLedger(path=default_ledger_path(root))
+    return ledger_for(root)
 
 
 def build_parser() -> argparse.ArgumentParser:
